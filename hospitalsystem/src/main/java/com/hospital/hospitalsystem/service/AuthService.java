@@ -1,28 +1,52 @@
 package com.hospital.hospitalsystem.service;
 
-import com.hospital.hospitalsystem.dto.*;
+import com.hospital.hospitalsystem.dto.AuthResponse;
+import com.hospital.hospitalsystem.dto.LoginRequest;
+import com.hospital.hospitalsystem.dto.RegisterRequest;
+import com.hospital.hospitalsystem.model.Doctor;
+import com.hospital.hospitalsystem.model.PasswordResetOtp;
 import com.hospital.hospitalsystem.model.Patient;
+import com.hospital.hospitalsystem.repository.DoctorRepository;
+import com.hospital.hospitalsystem.repository.PasswordResetOtpRepository;
 import com.hospital.hospitalsystem.repository.PatientRepository;
 import com.hospital.hospitalsystem.security.JwtUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.Random;
 
 @Service
 @RequiredArgsConstructor
 public class AuthService {
 
     private final PatientRepository patientRepository;
+    private final DoctorRepository doctorRepository;
+    private final PasswordResetOtpRepository otpRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final AuthenticationManager authenticationManager;
+    private final EmailService emailService;
 
-    public AuthResponse register(RegisterRequest request) {
+    @Value("${otp.expiry.minutes:10}")
+    private int otpExpiryMinutes;
+
+    // ─── Generate 6-digit OTP ────────────────────────────────────────
+    private String generateOtp() {
+        return String.format("%06d", new Random().nextInt(999999));
+    }
+
+    // ─── 1. Register Patient ─────────────────────────────────────────
+    public String register(RegisterRequest request) {
         if (patientRepository.existsByEmail(request.getEmail())) {
             throw new RuntimeException("Email already registered");
         }
+
+        String otp = generateOtp();
 
         Patient patient = new Patient();
         patient.setName(request.getName());
@@ -31,26 +55,212 @@ public class AuthService {
         patient.setPhone(request.getPhone());
         patient.setAge(request.getAge());
         patient.setRole("ROLE_PATIENT");
+        patient.setEmailVerified(false);
+        patient.setVerificationOtp(otp);
+        patient.setOtpExpiry(LocalDateTime.now().plusMinutes(otpExpiryMinutes));
 
         patientRepository.save(patient);
 
-        String token = jwtUtil.generateToken(patient.getEmail(), patient.getRole());
-        return new AuthResponse(patient.getId(), token, patient.getRole(), patient.getName(), patient.getEmail());
-    }
-
-    public AuthResponse login(LoginRequest request) {
         try {
-            authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
-            );
-        } catch (Exception e) {
-            throw new RuntimeException("Invalid email or password");
+            emailService.sendVerificationOtp(
+                    patient.getEmail(), patient.getName(), otp);
+        } catch (RuntimeException e) {
+            patientRepository.delete(patient);
+            throw new RuntimeException(
+                    "Invalid or undeliverable email address. " +
+                            "Please use a real email.");
         }
 
-        Patient patient = patientRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        return "Registration successful. " +
+                "Please check your email for the OTP.";
+    }
 
-        String token = jwtUtil.generateToken(patient.getEmail(), patient.getRole());
-        return new AuthResponse(patient.getId(), token, patient.getRole(), patient.getName(), patient.getEmail());
+    // ─── 2. Verify Email OTP ─────────────────────────────────────────
+    public AuthResponse verifyEmail(String email, String otp) {
+        Patient patient = patientRepository.findByEmail(email)
+                .orElseThrow(() -> new RuntimeException("Account not found"));
+
+        if (patient.isEmailVerified()) {
+            throw new RuntimeException(
+                    "Email already verified. Please login.");
+        }
+
+        if (patient.getVerificationOtp() == null) {
+            throw new RuntimeException(
+                    "No OTP found. Please request a new one.");
+        }
+
+        if (LocalDateTime.now().isAfter(patient.getOtpExpiry())) {
+            throw new RuntimeException(
+                    "OTP has expired. Please request a new one.");
+        }
+
+        if (!patient.getVerificationOtp().equals(otp)) {
+            throw new RuntimeException(
+                    "Invalid OTP. Please try again.");
+        }
+
+        patient.setEmailVerified(true);
+        patient.setVerificationOtp(null);
+        patient.setOtpExpiry(null);
+        patientRepository.save(patient);
+
+        String token = jwtUtil.generateToken(
+                patient.getEmail(), patient.getRole());
+        return new AuthResponse(
+                patient.getId(), token, patient.getRole(),
+                patient.getName(), patient.getEmail());
+    }
+
+    // ─── 3. Resend Verification OTP ──────────────────────────────────
+    public String resendVerificationOtp(String email) {
+        Patient patient = patientRepository.findByEmail(email)
+                .orElseThrow(() -> new RuntimeException("Account not found"));
+
+        if (patient.isEmailVerified()) {
+            throw new RuntimeException(
+                    "Email already verified. Please login.");
+        }
+
+        String otp = generateOtp();
+        patient.setVerificationOtp(otp);
+        patient.setOtpExpiry(
+                LocalDateTime.now().plusMinutes(otpExpiryMinutes));
+        patientRepository.save(patient);
+
+        emailService.sendVerificationOtp(
+                patient.getEmail(), patient.getName(), otp);
+
+        return "New OTP sent to your email.";
+    }
+
+    // ─── 4. Login ────────────────────────────────────────────────────
+    public AuthResponse login(LoginRequest request) {
+
+        Patient patient = patientRepository
+                .findByEmail(request.getEmail()).orElse(null);
+
+        if (patient != null) {
+            boolean isOldAccount =
+                    patient.getVerificationOtp() == null
+                            && !patient.isEmailVerified();
+            boolean isVerified = patient.isEmailVerified();
+
+            if (!isVerified && !isOldAccount) {
+                throw new RuntimeException("EMAIL_NOT_VERIFIED");
+            }
+
+            try {
+                authenticationManager.authenticate(
+                        new UsernamePasswordAuthenticationToken(
+                                request.getEmail(), request.getPassword())
+                );
+            } catch (Exception e) {
+                throw new RuntimeException("Invalid email or password");
+            }
+
+            String token = jwtUtil.generateToken(
+                    patient.getEmail(), patient.getRole());
+            return new AuthResponse(
+                    patient.getId(), token, patient.getRole(),
+                    patient.getName(), patient.getEmail());
+        }
+
+        Doctor doctor = doctorRepository
+                .findByEmail(request.getEmail()).orElse(null);
+
+        if (doctor != null) {
+            if (doctor.getPassword() == null) {
+                throw new RuntimeException(
+                        "Doctor account not activated. Contact admin.");
+            }
+
+            try {
+                authenticationManager.authenticate(
+                        new UsernamePasswordAuthenticationToken(
+                                request.getEmail(), request.getPassword())
+                );
+            } catch (Exception e) {
+                throw new RuntimeException("Invalid email or password");
+            }
+
+            String token = jwtUtil.generateToken(
+                    doctor.getEmail(), doctor.getRole());
+            return new AuthResponse(
+                    doctor.getId(), token, doctor.getRole(),
+                    doctor.getName(), doctor.getEmail());
+        }
+
+        throw new RuntimeException("Invalid email or password");
+    }
+
+    // ─── 5. Forgot Password ──────────────────────────────────────────
+    public String forgotPassword(String email) {
+        Patient patient = patientRepository
+                .findByEmail(email).orElse(null);
+
+        if (patient == null) {
+            throw new RuntimeException(
+                    "No account found with this email.");
+        }
+
+        String name = patient.getName();
+
+        otpRepository.deleteAllByEmail(email);
+
+        String otp = generateOtp();
+        PasswordResetOtp resetOtp = new PasswordResetOtp();
+        resetOtp.setEmail(email);
+        resetOtp.setOtp(otp);
+        resetOtp.setExpiry(
+                LocalDateTime.now().plusMinutes(otpExpiryMinutes));
+        resetOtp.setUserType(
+                patient.getRole().equals("ROLE_ADMIN")
+                        ? "ADMIN" : "PATIENT");
+        resetOtp.setCreatedAt(LocalDateTime.now());
+        otpRepository.save(resetOtp);
+
+        emailService.sendPasswordResetOtp(email, name, otp);
+
+        return "Password reset OTP sent to your email.";
+    }
+
+    // ─── 6. Reset Password ───────────────────────────────────────────
+    public String resetPassword(
+            String email, String otp, String newPassword) {
+
+        PasswordResetOtp resetOtp = otpRepository
+                .findTopByEmailOrderByCreatedAtDesc(email)
+                .orElseThrow(() -> new RuntimeException(
+                        "No OTP request found. Please request again."));
+
+        if (resetOtp.isUsed()) {
+            throw new RuntimeException(
+                    "OTP already used. Please request a new one.");
+        }
+
+        if (LocalDateTime.now().isAfter(resetOtp.getExpiry())) {
+            throw new RuntimeException(
+                    "OTP has expired. Please request a new one.");
+        }
+
+        if (!resetOtp.getOtp().equals(otp)) {
+            throw new RuntimeException(
+                    "Invalid OTP. Please try again.");
+        }
+
+        Patient patient = patientRepository.findByEmail(email)
+                .orElseThrow(() -> new RuntimeException(
+                        "Account not found"));
+
+        patient.setPassword(passwordEncoder.encode(newPassword));
+        patientRepository.save(patient);
+
+        resetOtp.setUsed(true);
+        otpRepository.save(resetOtp);
+        otpRepository.deleteAllByEmail(email);
+
+        return "Password reset successful. " +
+                "Please login with your new password.";
     }
 }

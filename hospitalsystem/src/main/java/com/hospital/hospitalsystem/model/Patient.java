@@ -7,6 +7,8 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
+import java.time.LocalDateTime;
+
 @Data
 @Document(collection = "patients")
 public class Patient {
@@ -28,4 +30,11 @@ public class Patient {
     private Integer age;
 
     private String role = "ROLE_PATIENT";
+
+    // --- NEW: Email verification fields ---
+    private boolean emailVerified = false;
+
+    private String verificationOtp;
+
+    private LocalDateTime otpExpiry;
 }

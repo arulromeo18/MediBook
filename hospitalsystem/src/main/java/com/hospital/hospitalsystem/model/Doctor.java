@@ -32,4 +32,12 @@ public class Doctor {
 
     // Working hours display e.g. "09:00 AM - 01:00 PM"
     private String workingHours;
+
+    // --- NEW: Login credentials (set by Admin only) ---
+    @Indexed(unique = true, sparse = true)
+    private String email;
+
+    private String password;
+
+    private String role = "ROLE_DOCTOR";
 }

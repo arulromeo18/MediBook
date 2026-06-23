@@ -48,6 +48,8 @@ public class Appointment {
 
     // Status: PENDING, CONFIRMED, COMPLETED, CANCELLED
     private String status = "PENDING";
+    // NEW: Portal notification flag for doctor
+    private boolean isNewForDoctor = true;
 
     @CreatedDate
     private LocalDateTime createdAt;

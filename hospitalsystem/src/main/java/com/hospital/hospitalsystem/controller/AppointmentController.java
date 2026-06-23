@@ -19,6 +19,22 @@ import java.util.Map;
 public class AppointmentController {
 
     private final AppointmentService appointmentService;
+    // ─── Get Doctor's Own Appointments (NEW) ─────────────────────────
+    @GetMapping("/doctor/my")
+    public ResponseEntity<List<AppointmentResponse>> getDoctorAppointments(
+            @AuthenticationPrincipal UserDetails userDetails) {
+        // Find doctor by email from token
+        return ResponseEntity.ok(
+                appointmentService.getAppointmentsByDoctorEmail(
+                        userDetails.getUsername()));
+    }
+
+    // ─── Mark Appointment Seen By Doctor (NEW) ───────────────────────
+    @PutMapping("/{id}/seen")
+    public ResponseEntity<?> markSeen(@PathVariable String id) {
+        appointmentService.markSeenByDoctor(id);
+        return ResponseEntity.ok(Map.of("message", "Marked as seen"));
+    }
 
     @PostMapping
     public ResponseEntity<?> book(@Valid @RequestBody BookAppointmentRequest req,

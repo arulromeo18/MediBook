@@ -1,75 +1,195 @@
 import axios from 'axios';
 
-const BASE_URL = 'https://medibook-3-zhb9.onrender.com/api';
-const api = axios.create({ baseURL: BASE_URL });
+const API = axios.create({
+  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:8080',
+});
 
-// Attach token to every request
-api.interceptors.request.use(config => {
+// ─── Attach JWT token to every request ───────────────────────────────
+API.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
   return config;
 });
 
-// Handle 401 globally
-api.interceptors.response.use(
-  res => res,
-  err => {
-    if (err.response?.status === 401) {
-      localStorage.clear();
-      window.location.href = '/login';
+// ─── Handle 401 globally ─────────────────────────────────────────────
+API.interceptors.response.use(
+    (response) => response,
+    (error) => {
+      if (error.response?.status === 401) {
+        localStorage.clear();
+        window.location.href = '/login';
+      }
+      return Promise.reject(error);
     }
-    return Promise.reject(err);
-  }
 );
 
-// ── Auth ──────────────────────────────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════
+// AUTH
+// ════════════════════════════════════════════════════════════════════
+
+// Existing
+export const registerPatient = (data) =>
+    API.post('/api/auth/register', data);
+
+export const loginUser = (data) =>
+    API.post('/api/auth/login', data);
+
+// NEW
+export const verifyEmail = (email, otp) =>
+    API.post('/api/auth/verify-email', { email, otp });
+
+export const resendOtp = (email) =>
+    API.post('/api/auth/resend-otp', { email });
+
+export const forgotPassword = (email) =>
+    API.post('/api/auth/forgot-password', { email });
+
+export const resetPassword = (email, otp, newPassword) =>
+    API.post('/api/auth/reset-password', { email, otp, newPassword });
+
+// ════════════════════════════════════════════════════════════════════
+// DOCTORS
+// ════════════════════════════════════════════════════════════════════
+
+// Existing
+export const getDoctors = (params) =>
+    API.get('/api/doctors', { params });
+
+export const getDoctorById = (id) =>
+    API.get(`/api/doctors/${id}`);
+
+export const searchDoctors = (keyword) =>
+    API.get('/api/doctors/search', { params: { keyword } });
+
+export const getDoctorsBySpecialization = (name) =>
+    API.get('/api/doctors/specialization', { params: { name } });
+
+export const getAvailableSlots = (doctorId, date) =>
+    API.get(`/api/doctors/${doctorId}/available-slots`, { params: { date } });
+
+// ════════════════════════════════════════════════════════════════════
+// HOSPITALS
+// ════════════════════════════════════════════════════════════════════
+
+// Existing
+export const getHospitals = () =>
+    API.get('/api/hospitals');
+
+export const getHospitalById = (id) =>
+    API.get(`/api/hospitals/${id}`);
+
+export const searchHospitals = (keyword) =>
+    API.get('/api/hospitals/search', { params: { keyword } });
+
+// ════════════════════════════════════════════════════════════════════
+// APPOINTMENTS
+// ════════════════════════════════════════════════════════════════════
+
+// Existing
+export const bookAppointment = (data) =>
+    API.post('/api/appointments', data);
+
+export const getMyAppointments = () =>
+    API.get('/api/appointments/my');
+
+export const getAppointmentsByPatient = (patientId) =>
+    API.get(`/api/appointments/patient/${patientId}`);
+
+export const cancelAppointment = (id) =>
+    API.put(`/api/appointments/${id}/cancel`);
+
+export const updateAppointmentStatus = (id, status) =>
+    API.put(`/api/appointments/${id}/status`, { status });
+
+export const deleteAppointment = (id) =>
+    API.delete(`/api/appointments/${id}`);
+
+// NEW - Doctor appointments
+export const getDoctorAppointments = () =>
+    API.get('/api/appointments/doctor/my');
+
+export const markAppointmentSeen = (id) =>
+    API.put(`/api/appointments/${id}/seen`);
+
+export const markAppointmentCompleted = (id) =>
+    API.put(`/api/appointments/${id}/status`, { status: 'COMPLETED' });
+
+// ════════════════════════════════════════════════════════════════════
+// SEARCH
+// ════════════════════════════════════════════════════════════════════
+
+// Existing
+export const getSearchSuggestions = (q) =>
+    API.get('/api/search/suggestions', { params: { q } });
+
+export const globalSearch = (q) =>
+    API.get('/api/search', { params: { q } });
+
+// ════════════════════════════════════════════════════════════════════
+// ADMIN
+// ════════════════════════════════════════════════════════════════════
+
+// Existing
+export const getDashboard = () =>
+    API.get('/api/admin/dashboard');
+
+export const getAllPatients = () =>
+    API.get('/api/admin/patients');
+
+export const getAllAppointments = () =>
+    API.get('/api/admin/appointments');
+
+// NEW - Admin doctor management
+export const adminGetAllDoctors = () =>
+    API.get('/api/admin/doctors');
+
+export const adminCreateDoctor = (data) =>
+    API.post('/api/admin/doctors', data);
+
+export const adminUpdateDoctor = (id, data) =>
+    API.put(`/api/admin/doctors/${id}`, data);
+
+export const adminDeleteDoctor = (id) =>
+    API.delete(`/api/admin/doctors/${id}`);
+// ════════════════════════════════════════════════════════════════════
+// BACKWARD COMPATIBILITY — original grouped API exports
+// ════════════════════════════════════════════════════════════════════
+
 export const authAPI = {
-  register: data => api.post('/auth/register', data),
-  login:    data => api.post('/auth/login', data),
+    register: registerPatient,
+    login: loginUser,
+    verifyEmail: verifyEmail,
+    resendOtp: resendOtp,
+    forgotPassword: forgotPassword,
+    resetPassword: resetPassword,
 };
 
-// ── Hospitals ─────────────────────────────────────────────────────────────────
-export const hospitalAPI = {
-  getAll:  ()       => api.get('/hospitals'),
-  getById: id       => api.get(`/hospitals/${id}`),
-  search:  keyword  => api.get('/hospitals/search', { params: { keyword } }),
-  create:  data     => api.post('/hospitals', data),
-  update:  (id, d)  => api.put(`/hospitals/${id}`, d),
-  delete:  id       => api.delete(`/hospitals/${id}`),
-};
-
-// ── Doctors ───────────────────────────────────────────────────────────────────
 export const doctorAPI = {
-  getAll:           ()         => api.get('/doctors'),
-  getById:          id         => api.get(`/doctors/${id}`),
-  search:           keyword    => api.get('/doctors/search', { params: { keyword } }),
-  getBySpec:        spec       => api.get('/doctors/specialization', { params: { name: spec } }),
-  getAvailableSlots:(id, date) => api.get(`/doctors/${id}/available-slots`, { params: { date } }),
-  create:           data       => api.post('/doctors', data),
-  update:           (id, d)    => api.put(`/doctors/${id}`, d),
-  delete:           id         => api.delete(`/doctors/${id}`),
+    getAll: getDoctors,
+    getById: getDoctorById,
+    search: searchDoctors,
+    getBySpecialization: getDoctorsBySpecialization,
+    getAvailableSlots: getAvailableSlots,
 };
 
-// ── Appointments ──────────────────────────────────────────────────────────────
+export const hospitalAPI = {
+    getAll: getHospitals,
+    getById: getHospitalById,
+    search: searchHospitals,
+};
+
 export const appointmentAPI = {
-  book:         data => api.post('/appointments', data),
-  getMine:      ()   => api.get('/appointments/my'),
-  getAll:       ()   => api.get('/appointments'),
-  updateStatus: (id, status) => api.put(`/appointments/${id}/status`, { status }),
-  cancel:       id   => api.put(`/appointments/${id}/cancel`),
-  delete:       id   => api.delete(`/appointments/${id}`),
+    book: bookAppointment,
+    getMine: getMyAppointments,
+    getByPatient: getAppointmentsByPatient,
+    cancel: cancelAppointment,
+    updateStatus: updateAppointmentStatus,
+    delete: deleteAppointment,
 };
 
-// ── Search ────────────────────────────────────────────────────────────────────
 export const searchAPI = {
-  suggestions: q => api.get('/search/suggestions', { params: { q } }),
-  search:      q => api.get('/search', { params: { q } }),
+    suggestions: getSearchSuggestions,
+    global: globalSearch,
 };
-
-// ── Admin ─────────────────────────────────────────────────────────────────────
-export const adminAPI = {
-  dashboard: () => api.get('/admin/dashboard'),
-  patients:  () => api.get('/admin/patients'),
-};
-
-export default api;

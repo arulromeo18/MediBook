@@ -133,7 +133,7 @@ export default function Navbar() {
           {user ? (
             <>
               {isAdmin() && <Link to="/admin" className="nav-link">Admin</Link>}
-              <Link to="/appointments" className="nav-link">My Appointments</Link>
+              <Link to="/my-appointments" className="nav-link">My Appointments</Link>
               <div className="nav-user">
                 <span className="user-name">{user.name?.split(' ')[0]}</span>
                 <button className="btn btn-outline btn-sm" onClick={logout}>Logout</button>

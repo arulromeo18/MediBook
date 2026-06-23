@@ -23,6 +23,8 @@ public class AppointmentResponse {
     private String appointmentTime;
     private int tokenNumber;
     private String status;
+    // NEW: Doctor portal notification flag
+    private boolean isNewForDoctor;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }
