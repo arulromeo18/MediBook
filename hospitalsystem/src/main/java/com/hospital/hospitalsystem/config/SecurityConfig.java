@@ -40,6 +40,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
 
                         // ── Public endpoints ──────────────────────────────────
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/static/**", "/favicon.ico",
+                                "/manifest.json", "/asset-manifest.json", "/robots.txt", "/healthz", "/login",
+                                "/register", "/doctors", "/doctors/*", "/admin", "/doctor/dashboard",
+                                "/my-appointments").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/", "/index.html", "/healthz", "/static/**").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/doctors/**", "/api/hospitals/**", "/api/search/**").permitAll()
                         .requestMatchers("/api/admin/**", "/api/doctors/**", "/api/hospitals/**").hasRole("ADMIN")

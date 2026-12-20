@@ -16,6 +16,10 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 
 import java.time.LocalDateTime;
 import java.security.SecureRandom;
@@ -24,6 +28,7 @@ import java.security.SecureRandom;
 @RequiredArgsConstructor
 public class AuthService {
 
+    private final MongoTemplate mongo;
     private final PatientRepository patientRepository;
     private final DoctorRepository doctorRepository;
     private final PasswordResetOtpRepository otpRepository;
@@ -122,14 +127,14 @@ public class AuthService {
         }
 
         String otp = generateOtp();
-        patient.setVerificationOtp(otp);
-        patient.setOtpExpiry(
-                LocalDateTime.now().plusMinutes(otpExpiryMinutes));
-        patientRepository.save(patient);
-
-        emailService.sendVerificationOtp(
-                patient.getEmail(), patient.getName(), otp);
-
+        // Keep the last delivered code usable if Gmail rejects this resend.
+        emailService.sendVerificationOtp(patient.getEmail(), patient.getName(), otp);
+        var current = Query.query(Criteria.where("id").is(patient.getId())
+                .and("emailVerified").ne(true).and("verificationOtp").is(patient.getVerificationOtp()));
+        var update = Update.update("verificationOtp", otp)
+                .set("otpExpiry", LocalDateTime.now().plusMinutes(otpExpiryMinutes));
+        if (mongo.updateFirst(current, update, Patient.class).getMatchedCount() == 0)
+            throw new IllegalStateException("Verification has changed. Please check your account.");
         return "New OTP sent to your email.";
     }
 
@@ -214,7 +219,12 @@ public class AuthService {
         resetOtp.setCreatedAt(LocalDateTime.now());
         otpRepository.save(resetOtp);
 
-        emailService.sendPasswordResetOtp(email, name, otp);
+        try {
+            emailService.sendPasswordResetOtp(email, name, otp);
+        } catch (IllegalStateException failedDelivery) {
+            otpRepository.delete(resetOtp);
+            throw failedDelivery;
+        }
 
         return "Password reset OTP sent to your email.";
     }

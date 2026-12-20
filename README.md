@@ -1,6 +1,14 @@
 # MediBook
 
-Hospital appointments for patients, doctors and administrators. React talks to a Spring Boot API backed by MongoDB. The API sends verification codes and appointment updates over SMTP.
+Hospital appointments for patients, doctors and administrators. React talks to a Spring Boot API backed by MongoDB. The API sends verification codes and appointment updates through the Gmail HTTPS API with a send-only OAuth grant.
+
+[Render and Gmail setup guide](RENDER.md) · [Render Blueprint](render.yaml) · [Browser checks](checks/workflows.mjs)
+
+## Render build
+
+The root Dockerfile packages the React site and Java API together. One service handles deep links, `/api` and `/healthz`, so the frontend needs no API hostname or secrets. The Blueprint selects the free plan with automatic code deployments off. Importing it on Render will initiate a first deployment. Use only synthetic data for a college demo.
+
+[Runtime settings](hospitalsystem/runtime.args) limit the Java heap to 224 MiB, use a single active processor and cap native buffers. The heap is one part of the process's memory use. The server bounds request threads and MongoDB connections, batches directory lookups and calculates appointment counts in MongoDB. Free services can go to sleep between visits.
 
 | Role | What you can do |
 | --- | --- |
@@ -21,11 +29,13 @@ Set these in the terminal environment or your IDE's private run configuration. S
 | Variable | Value |
 | --- | --- |
 | `JWT_SECRET` | Required. Generate a unique 64-character random secret in a password manager. Changing it invalidates previously issued tokens when the API restarts. |
-| `SPRING_MAIL_USERNAME` | Required. Sender Gmail address |
-| `SPRING_MAIL_PASSWORD` | Required. An app password for the sender with two-step verification enabled |
+| `GMAIL_SENDER` | Gmail account authorized to send email |
+| `GMAIL_CLIENT_ID` | Desktop OAuth client ID |
+| `GMAIL_CLIENT_SECRET` | Desktop OAuth client secret |
+| `GMAIL_REFRESH_TOKEN` | Send-only token from the [one-time setup](RENDER.md#authorize-gmail-once) |
 | `SPRING_DATA_MONGODB_URI` | Defaults to `mongodb://127.0.0.1:27017/hospitaldb`. For Atlas use the connection string for a dedicated database user. |
 | `MEDIBOOK_DATABASE` | Defaults to `hospitaldb`. This explicitly selects the database even if a URI contains another name. |
-| `FRONTEND_URL` | Allowed browser origin and email link base. Defaults to `http://localhost:3000`. Omit the trailing slash. |
+| `FRONTEND_URL` | Allowed browser origin and email link base. Defaults to `RENDER_EXTERNAL_URL` on Render and `http://localhost:3000` locally. Omit the trailing slash. |
 | `CLINIC_ZONE` | Time zone used to reject past appointments. Defaults to `Asia/Kolkata`. Enter all schedule times in that zone. |
 | `PORT` | API port, default `8080` |
 
@@ -46,7 +56,7 @@ npm ci
 npm start
 ```
 
-Open [MediBook locally](http://localhost:3000). Local development uses `http://localhost:8080` by default. For another API, set `REACT_APP_API_URL` before starting or building React. Use the backend origin without `/api`. Production builds default to the website's own origin and require a proxy for `/api` if served that way. For separate hosts, configure both this URL and `FRONTEND_URL` on the backend.
+Open [MediBook locally](http://localhost:3000). Local development uses `http://localhost:8080` by default. For another API, set `REACT_APP_API_URL` before starting or building React. Use the backend origin without `/api`. Bundled builds use the website's own origin and serve `/api` directly. For separate hosts, configure both this URL and `FRONTEND_URL` on the backend.
 
 ### 3. Initialize the directory
 
@@ -64,31 +74,36 @@ The API creates a unique partial index named `active_slot_v2` for pending, confi
 
 ## Automated checks
 
-Run the following in PowerShell from the repository root. Install Chrome and keep port 18883 free. The first run needs internet access for dependencies and a MongoDB binary. No Atlas account, real mailbox or app secrets are needed.
+Use PowerShell, Chrome and a local test machine with port 18883 free. The first run downloads dependencies and MongoDB. No live Gmail, Atlas or Render credentials are used.
 
 ```powershell
-Set-Location hospitalsystem
-mvn -B clean package
-Set-Location ../hospital-frontend
+Set-Location tools/gmail
 npm ci
+npm test
+Set-Location ../../hospital-frontend
+npm ci --ignore-scripts
 $env:CI = 'true'
+$env:GENERATE_SOURCEMAP = 'false'
+$env:REACT_APP_API_URL = ''
 npm test -- --runInBand --watchAll=false
 node node_modules/eslint/bin/eslint.js src --max-warnings 0
-$env:REACT_APP_API_URL = 'http://127.0.0.1:18883'
 npm run build
-Remove-Item Env:REACT_APP_API_URL
+Set-Location ../hospitalsystem
+mvn -B -Pbundled-ui clean package
 Set-Location ../checks
 npm ci
 npm test
 ```
 
-The browser suite uses the built React site and Java JAR, a temporary local MongoDB, a local mail inbox and three separate Chrome sessions. It exercises the role journeys, a legacy slot index, queue numbers, simultaneous requests, rejected dates, protected records and status emails. It discards its temporary database at the end. The build above points to the test server. Always rebuild with the intended API origin before using it elsewhere.
+Keep any local `REACT_APP_API_URL` override out of this test build. The browser suite starts the bundled JAR with the same JVM settings as the image, a disposable local MongoDB database and a loopback HTTP fixture. It runs patient, doctor and admin workflows in separate Chrome sessions, checks deep links and health, and tests concurrent booking, released slots, historical queue numbers, dashboard counts and access restrictions.
+
+The fixture validates OAuth form encoding, bearer tokens, MIME messages and the Gmail API payload. It exercises a failed grant, a rejected token, rate limiting and delivery errors. Only fixed dummy credentials are accepted in fixture mode. A test inbox is no guarantee of delivery from a real Google account. Check your sender after authorization.
 
 ## Before connecting an existing hosted service
 
 Rotate any previously exposed database passwords, Gmail app passwords, signing keys and reused demo passwords. Removing a file from the current tree does not erase older commits. Store fresh values only in private environment settings. Review database access logs and account activity. Changing secrets may interrupt existing services.
 
-The `codex/medibook-fixes` branch disables Vercel Git previews for itself. Changes to the production branch can trigger connected hosting services. Review deployment settings, database migration and credentials before merging.
+The `codex/medibook-render` branch disables Vercel Git previews for itself. Changes to the production branch can trigger connected hosting services. Review deployment settings, database migration and credentials before merging.
 
 ## Screenshots from the original interface
 

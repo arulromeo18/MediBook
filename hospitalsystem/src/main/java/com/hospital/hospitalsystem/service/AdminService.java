@@ -31,14 +31,17 @@ public class AdminService {
         Map<String, Long> stats = new HashMap<>();
         stats.put("totalPatients", patientRepository.count());
         stats.put("totalDoctors", doctorRepository.count());
-        stats.put("totalAppointments", appointmentRepository.count());
         stats.put("totalHospitals", hospitalRepository.count());
-        stats.put("pendingAppointments", appointmentRepository.findAll().stream()
-                .filter(a -> "PENDING".equals(a.getStatus())).count());
-        stats.put("confirmedAppointments", appointmentRepository.findAll().stream()
-                .filter(a -> "CONFIRMED".equals(a.getStatus())).count());
-        stats.put("completedAppointments", appointmentRepository.findAll().stream()
-                .filter(a -> "COMPLETED".equals(a.getStatus())).count());
+        var status = new HashMap<String, Long>();
+        long total = 0;
+        for (var row : appointmentRepository.countByStatus()) {
+            total += row.amount();
+            status.put(row.status(), row.amount());
+        }
+        stats.put("totalAppointments", total);
+        stats.put("pendingAppointments", status.getOrDefault("PENDING", 0L));
+        stats.put("confirmedAppointments", status.getOrDefault("CONFIRMED", 0L));
+        stats.put("completedAppointments", status.getOrDefault("COMPLETED", 0L));
         return stats;
     }
 

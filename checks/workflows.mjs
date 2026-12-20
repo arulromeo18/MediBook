@@ -2,32 +2,55 @@
 import {spawn} from 'node:child_process'
 import {createServer} from 'node:http'
 import {randomUUID,randomBytes} from 'node:crypto'
-import {readFile} from 'node:fs/promises'
-import {extname,resolve} from 'node:path'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import {MongoMemoryServer} from 'mongodb-memory-server-core'
 import {MongoClient} from 'mongodb'
-import {SMTPServer} from 'smtp-server'
 import {simpleParser} from 'mailparser'
 import {chromium} from 'playwright-core'
 
 const host='127.0.0.1',api='http://127.0.0.1:18883'
-const dist=resolve('../hospital-frontend/build')
-const web=createServer(async(req,res)=>{
- const path=new URL(req.url,'http://localhost').pathname
- const file=/^\/static\/[\w./-]+$/.test(path)?path:'/index.html'
- try{
-  const body=await readFile(dist+file)
-  res.setHeader('Content-Type',({'.js':'application/javascript','.css':'text/css','.html':'text/html'})[extname(file)]||'application/octet-stream')
-  res.end(body)
- }catch{res.writeHead(404).end()}
-})
 const messages=[]
-const inbox=new SMTPServer({
- disabledCommands:['STARTTLS','AUTH'],authOptional:true,logger:false,
- onData(stream,session,done){simpleParser(stream).then(msg=>{messages.push(msg);done()}).catch(done)}
+let refreshes=0, sends=0, rejectOnce=0, failRefresh=false
+const inbox=createServer(async(req,res)=>{
+ try {
+  const chunks=[]
+  for await (const chunk of req) chunks.push(chunk)
+  const body=Buffer.concat(chunks).toString()
+  const reply=(status,payload)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(payload))
+  assert.equal(req.method,'POST')
+  if(req.url==='/token'){
+   assert.match(req.headers['content-type'],/^application\/x-www-form-urlencoded/)
+   assert.deepEqual(Object.fromEntries(new URLSearchParams(body)),{
+    grant_type:'refresh_token',client_id:'fixture-client',client_secret:'fixture+secret&',refresh_token:'fixture/refresh='
+   })
+   refreshes++
+   if(failRefresh)return reply(400,{error:'invalid_grant',error_description:'provider-private-detail'})
+   return reply(200,{access_token:'mock-'+refreshes,expires_in:3600,token_type:'Bearer'})
+  }
+  assert.equal(req.url,'/gmail/v1/users/me/messages/send')
+  assert.match(req.headers['content-type'],/^application\/json/)
+  assert.equal(req.headers.authorization,'Bearer mock-'+refreshes)
+  sends++
+  if(rejectOnce){
+   const status=rejectOnce
+   rejectOnce=0
+   return reply(status,{error:{message:'provider-private-detail'}})
+  }
+  const {raw}=JSON.parse(body)
+  assert.match(raw,/^[a-zA-Z0-9_-]+$/)
+  const mail=await simpleParser(Buffer.from(raw,'base64url'))
+  assert.equal(mail.from.value[0].address,'fixture@example.invalid')
+  assert.equal(mail.to.value.length,1)
+  assert.match(mail.to.value[0].address,/@example\.invalid$/)
+  assert.ok(mail.html)
+  messages.push(mail)
+  return reply(200,{id:'mail-'+messages.length})
+ } catch(err) {
+  errors.push('Invalid Gmail request: '+err.message)
+  res.writeHead(500).end()
+ }
 })
 const code=()=>{
  const match=String(messages.at(-1)?.html).match(/>\s*(\d{6})\s*</)
@@ -66,32 +89,57 @@ const times=['09:00','09:30','10:00','10:30','11:00','11:30','12:00','12:30']
 const booking=(id,time)=>({doctorId:id,appointmentDate:tomorrow,appointmentTime:time,patientEmail:patient,patientName:names[1],patientAge:25,patientPhone:'5550123456',healthIssue:'Routine visit'})
 let stage='launch'
 try{
- web.listen(0,host);await once(web,'listening')
- url='http://'+host+':'+web.address().port
- await new Promise(r=>inbox.listen(0,host,r))
+ url=api
+ inbox.listen(0,host);await once(inbox,'listening')
  db=await MongoMemoryServer.create({instance:{ip:host}})
  client=await MongoClient.connect(db.getUri())
  const local=client.db('medibook_test')
  const bookings=local.collection('appointments')
  await bookings.createIndex({doctorId:1,appointmentDate:1,appointmentTime:1},{unique:true})
  await bookings.insertOne({doctorId:'legacy',appointmentDate:tomorrow,appointmentTime:'12:30',tokenNumber:38,status:'CANCELLED'})
- const config={
- 'app.ensure-indexes':true,'app.clinic-zone':'Asia/Kolkata',
- 'server.address':host,'server.port':18883,'spring.data.mongodb.uri':db.getUri(),'spring.data.mongodb.database':'medibook_test',
- 'jwt.secret':randomBytes(48).toString('hex'),'app.frontend.url':url,
- 'spring.mail.host':host,'spring.mail.port':inbox.server.address().port,'spring.mail.username':'test@example.invalid',
- 'spring.mail.password':'unused','spring.mail.properties.mail.smtp.auth':false,
- 'spring.mail.properties.mail.smtp.starttls.enable':false,'spring.mail.properties.mail.smtp.starttls.required':false
+ const env={
+  PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP,TMP:process.env.TMP,
+  PORT:'18883',SERVER_ADDRESS:host,RENDER_EXTERNAL_URL:url,
+  SPRING_DATA_MONGODB_URI:db.getUri(),MEDIBOOK_DATABASE:'medibook_test',
+  JWT_SECRET:randomBytes(48).toString('hex'),MEDIBOOK_MIGRATE_SLOT_INDEX:'true',
+  GMAIL_SENDER:'fixture@example.invalid',GMAIL_CLIENT_ID:'fixture-client',
+  GMAIL_CLIENT_SECRET:'fixture+secret&',GMAIL_REFRESH_TOKEN:'fixture/refresh=',
+  GMAIL_FIXTURE_PORT:String(inbox.address().port)
  }
- java=spawn('java',['-jar','../hospitalsystem/target/hospitalsystem-0.0.1-SNAPSHOT.jar'],{windowsHide:true,env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP,TMP:process.env.TMP,SPRING_APPLICATION_JSON:JSON.stringify(config),MEDIBOOK_MIGRATE_SLOT_INDEX:'true'}})
+ java=spawn('java',['@../hospitalsystem/runtime.args','-jar','../hospitalsystem/target/hospitalsystem-0.0.1-SNAPSHOT.jar'],{windowsHide:true,env})
  let log=''
  for(const pipe of [java.stdout,java.stderr])pipe.on('data',b=>{log=(log+b).slice(-30000)})
  for(let i=0;i<320&&!log.includes('Started HospitalsystemApplication')&&java.exitCode===null;i++)await delay(250)
  if(!log.includes('Started HospitalsystemApplication'))throw Error('Server startup failed '+log.split('\n').filter(l=>l.includes('Caused by:')).slice(-2).join(' ').slice(0,330))
  assert.ok((await bookings.indexes()).some(x=>x.name==='active_slot_v2'&&x.unique))
  console.log('Local API, test inbox, MongoDB and legacy slot migration ready')
+ stage='health, bundled website and Gmail failures'
+ assert.deepEqual(await (await fetch(api+'/healthz')).json(),{status:'up'})
+ const shell=await (await fetch(api+'/')).text()
+ assert.match(shell,/static\/js\/main\./)
+ assert.equal(await (await fetch(api+'/my-appointments')).text(),shell)
+ const missing=await fetch(api+'/api/not-a-route')
+ assert.ok(!missing.ok && !(await missing.text()).includes('<html'))
+ const failureUser=reg('Mail Fail','failure@example.invalid')
+ failRefresh=true
+ await call('auth/register',failureUser,null,'POST',400)
+ assert.equal(refreshes,1)
+ assert.equal(sends,0)
+ failRefresh=false
+ rejectOnce=429
+ await call('auth/register',failureUser,null,'POST',400)
+ assert.equal(sends,1)
+ assert.equal(refreshes,2)
+ assert.equal(await local.collection('patients').countDocuments({email:failureUser.email}),0)
+ assert.equal(messages.length,0)
+ rejectOnce=401
+ console.log('Health, bundled UI, invalid OAuth grant, rate limit and registration rollback passed')
  stage='create test admin'
  await call('auth/register',reg(names[0],admin))
+ assert.equal(refreshes,3)
+ assert.equal(sends,3)
+ assert.equal(messages.length,1)
+ assert.equal(messages[0].to.value[0].address,admin)
  await call('auth/verify-email',{email:admin,otp:code()})
  await local.collection('patients').updateOne({email:admin},{$set:{role:'ROLE_ADMIN'}})
  browser=await chromium.launch({channel:'chrome',chromiumSandbox:true})
@@ -147,12 +195,20 @@ try{
  await act(p,'Create Account')
  await p.locator('#code').waitFor()
  assert.equal(await auth(p),null)
+ const originalCode=code()
+ rejectOnce=503
+ await call('auth/resend-otp',{email:patient},null,'POST',400)
+ assert.equal((await local.collection('patients').findOne({email:patient})).verificationOtp,originalCode)
  await act(p,'Resend code')
  await show(p,'A new verification code has been sent.')
  await p.locator('#code').fill(code())
  await act(p,'Verify email')
  await p.waitForURL(url+'/doctors')
  await act(p,/Logout/)
+ stage='password reset delivery failure'
+ rejectOnce=503
+ await call('auth/forgot-password',{email:patient},null,'POST',400)
+ assert.equal(await local.collection('password_reset_otps').countDocuments({email:patient}),0)
  stage='password reset and patient login'
  await at(p,'/login')
  await act(p,'Forgot Password?')
@@ -177,6 +233,10 @@ try{
  console.log('Patient registration, resend, verification, password reset, persistent login and admin patient list passed')
  stage='search and visit booking'
  assert.equal((await call('doctors/search?keyword=Devi'))[0].id,id)
+ const search=await call('search?q=Devi')
+ assert.equal(search[0].hospitalName,'Demo Clinic')
+ assert.ok(!('email' in search[0])&&!('password' in search[0]))
+ assert.ok((await call('search/suggestions?q=Devi')).some(x=>x.id===id))
  async function book(){
   await at(p,'/doctors/'+id)
   await act(p,/Book Appointment/)
@@ -201,7 +261,7 @@ try{
  assert.equal(await book(),40)
  let visits=await call('appointments/my',null,pt)
  assert.equal(visits.length,2)
- assert.ok(visits.every(v=>v.appointmentTime===times[0]))
+ assert.ok(visits.every(v=>v.appointmentTime===times[0]&&v.doctorName==='Devi'&&v.hospitalName==='Demo Clinic'))
  console.log('Patient booking, daily queue numbers, cancellation and same-slot rebooking passed')
  stage='admin confirmation'
  await a.locator('.admin-tab').filter({hasText:'Appointments'}).click()
@@ -270,13 +330,27 @@ try{
  const stats=await call('admin/dashboard',null,adminToken)
  assert.equal(stats.totalDoctors,1)
  assert.equal(stats.totalHospitals,1)
+ for (const state of ['pending','confirmed','completed']){
+  assert.equal(stats[state+'Appointments'],await bookings.countDocuments({status:state.toUpperCase()}))
+ }
  assert.equal(stats.totalAppointments,(await bookings.countDocuments()))
  assert.ok(messages.some(m=>m.to.value.some(v=>v.address===doctor)))
+ stage='appointment retained when notification is unavailable'
+ const delivered=messages.length
+ rejectOnce=503
+ const savedVisit=await call('appointments',booking(id,wins[0].appointmentTime),pt)
+ assert.equal(messages.length,delivered)
+ assert.ok((await call('appointments/my',null,pt)).some(v=>v.id===savedVisit.id&&v.status==='PENDING'))
+ console.log('Resend retention, password reset rollback and appointment notification failure handling passed')
  await act(a,'Logout')
  await at(a,'/admin')
  await a.waitForURL(url+'/login')
  assert.equal(await auth(a),null)
  console.log('Directory deletion, linked record protection, dashboard totals, doctor notification and admin logout passed')
+ assert.equal(refreshes,3,'Expected cached OAuth token across browser journeys and parallel bookings')
+ assert.ok(!log.includes('provider-private-detail')&&!log.includes(env.GMAIL_REFRESH_TOKEN))
+ assert.ok(messages.some(m=>m.html.includes(url)))
+ console.log('Gmail API contract, token cache and single 401 recovery passed. Delivered '+messages.length+' local emails.')
  assert.deepEqual(errors,[])
  console.log('Admin cancel, delete and released availability passed. All role workflows passed.')
 } catch(e){
@@ -288,9 +362,8 @@ try{
 } finally {
  await browser?.close()
  if(java?.pid&&java.exitCode===null){const stopped=once(java,'exit');java.kill();await stopped}
- web.close()
- web.closeAllConnections()
  inbox.close()
+ inbox.closeAllConnections()
  await client?.close()
  await db?.stop()
 }

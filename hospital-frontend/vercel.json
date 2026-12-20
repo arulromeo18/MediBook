@@ -1,4 +1,4 @@
 {
-  "git": {"deploymentEnabled": {"codex/medibook-fixes": false}},
+  "git": {"deploymentEnabled": {"codex/medibook-fixes": false, "codex/medibook-render": false}},
   "rewrites": [{"source": "/(.*)", "destination": "/index.html"}]
 }

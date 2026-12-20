@@ -1,0 +1,10 @@
+-Xms32m
+-Xmx224m
+-XX:MaxMetaspaceSize=128m
+-XX:ReservedCodeCacheSize=48m
+-XX:MaxDirectMemorySize=32m
+-XX:+UseSerialGC
+-XX:ActiveProcessorCount=1
+-XX:TieredStopAtLevel=1
+-XX:+ExitOnOutOfMemoryError
+-Djava.awt.headless=true

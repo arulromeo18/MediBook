@@ -1,0 +1,28 @@
+# A single public origin for the UI, /api and /healthz. No credentials in Git.
+services:
+  - type: web
+    name: medibook
+    runtime: docker
+    plan: free
+    branch: codex/medibook-render
+    autoDeployTrigger: "off"
+    dockerContext: .
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: SPRING_DATA_MONGODB_URI
+        sync: false
+      - key: MEDIBOOK_DATABASE
+        value: hospitaldb
+      - key: CLINIC_ZONE
+        value: Asia/Kolkata
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GMAIL_SENDER
+        sync: false
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false

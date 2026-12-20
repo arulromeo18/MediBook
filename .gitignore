@@ -11,3 +11,8 @@ target/
 *.class
 *.jar
 !.mvn/wrapper/maven-wrapper.jar
+client_secret*.json
+credentials*.json
+gmail-*.env
+*.pem
+*.key

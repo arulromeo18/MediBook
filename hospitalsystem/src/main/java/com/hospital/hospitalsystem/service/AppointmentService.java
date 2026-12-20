@@ -15,6 +15,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.bson.Document;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
@@ -83,10 +84,7 @@ public class AppointmentService {
 
             // ── Send pending status to patient ────────────
             try {
-                String hospitalName = doctor.getHospitalId() != null
-                        ? hospitalRepository.findById(doctor.getHospitalId())
-                        .map(h -> h.getName()).orElse("Hospital")
-                        : "Hospital";
+                String hospitalName = Objects.requireNonNullElse(response.getHospitalName(), "Hospital");
 
                 emailService.sendBookingRequest(
                         patientEmail,
@@ -126,35 +124,27 @@ public class AppointmentService {
 
     // ─── Get Appointments By Patient ─────────────────────────────────
     public List<AppointmentResponse> getAppointmentsByPatient(String patientId) {
-        return appointmentRepository.findByPatientId(patientId)
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        return toResponses(appointmentRepository.findByPatientId(patientId));
     }
 
     // ─── Get Appointments By Patient Email ───────────────────────────
     public List<AppointmentResponse> getAppointmentsByPatientEmail(String email) {
-        return appointmentRepository.findByPatientEmail(email)
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        return toResponses(appointmentRepository.findByPatientEmail(email));
     }
 
     // ─── Get All Appointments ────────────────────────────────────────
     public List<AppointmentResponse> getAllAppointments() {
-        return appointmentRepository.findAll()
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        return toResponses(appointmentRepository.findAll());
     }
 
     // ─── Get Appointments By Doctor ──────────────────────────────────
     public List<AppointmentResponse> getAppointmentsByDoctor(String doctorId) {
-        return appointmentRepository.findByDoctorId(doctorId)
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        return toResponses(appointmentRepository.findByDoctorId(doctorId));
     }
     // ─── Get Appointments By Doctor Email ────────────────────────────
     public List<AppointmentResponse> getAppointmentsByDoctorEmail(String email) {
         return doctorRepository.findByEmail(email)
-                .map(doctor -> appointmentRepository
-                        .findByDoctorId(doctor.getId())
-                        .stream()
-                        .map(this::toResponse)
-                        .collect(Collectors.toList()))
+                .map(doctor -> getAppointmentsByDoctor(doctor.getId()))
                 .orElse(List.of());
     }
     // ─── Mark Appointment Seen By Doctor (clears NEW badge) ──────────
@@ -189,14 +179,9 @@ public class AppointmentService {
 
         // ── Send email based on new status ────────────────────────────
         try {
-            Doctor doctor = doctorRepository.findById(appointment.getDoctorId())
-                    .orElse(null);
-            String doctorName = doctor != null ? doctor.getName() : "Doctor";
-            String specialization = doctor != null ? doctor.getSpecialization() : "";
-            String hospitalName = appointment.getHospitalId() != null
-                    ? hospitalRepository.findById(appointment.getHospitalId())
-                    .map(h -> h.getName()).orElse("Hospital")
-                    : "Hospital";
+            String doctorName = Objects.requireNonNullElse(response.getDoctorName(), "Doctor");
+            String specialization = Objects.requireNonNullElse(response.getDoctorSpecialization(), "");
+            String hospitalName = Objects.requireNonNullElse(response.getHospitalName(), "Hospital");
 
             if ("CONFIRMED".equals(status)) {
                 emailService.sendBookingConfirmation(appointment.getPatientEmail(), appointment.getPatientName(),
@@ -228,14 +213,9 @@ public class AppointmentService {
 
         // ── Send cancellation email to patient ────────────────────────
         try {
-            Doctor doctor = doctorRepository.findById(appointment.getDoctorId())
-                    .orElse(null);
-            String doctorName = doctor != null ? doctor.getName() : "Doctor";
-            String specialization = doctor != null ? doctor.getSpecialization() : "";
-            String hospitalName = appointment.getHospitalId() != null
-                    ? hospitalRepository.findById(appointment.getHospitalId())
-                    .map(h -> h.getName()).orElse("Hospital")
-                    : "Hospital";
+            String doctorName = Objects.requireNonNullElse(response.getDoctorName(), "Doctor");
+            String specialization = Objects.requireNonNullElse(response.getDoctorSpecialization(), "");
+            String hospitalName = Objects.requireNonNullElse(response.getHospitalName(), "Hospital");
 
             emailService.sendCancellationNotice(
                     appointment.getPatientEmail(),
@@ -260,7 +240,20 @@ public class AppointmentService {
     }
 
     // ─── To Response ─────────────────────────────────────────────────
+    private List<AppointmentResponse> toResponses(List<Appointment> visits) {
+        // One lookup per related collection, independent of the number of visits.
+        var doctorIds = visits.stream().map(Appointment::getDoctorId).filter(Objects::nonNull).collect(Collectors.toSet());
+        var hospitalIds = visits.stream().map(Appointment::getHospitalId).filter(Objects::nonNull).collect(Collectors.toSet());
+        var doctors = doctorRepository.findAllById(doctorIds).stream().collect(Collectors.toMap(Doctor::getId, d -> d));
+        var hospitals = hospitalRepository.findAllById(hospitalIds).stream().collect(Collectors.toMap(Hospital::getId, h -> h));
+        return visits.stream().map(a -> toResponse(a, doctors.get(a.getDoctorId()), hospitals.get(a.getHospitalId()))).toList();
+    }
+
     private AppointmentResponse toResponse(Appointment a) {
+        return toResponses(List.of(a)).getFirst();
+    }
+
+    private AppointmentResponse toResponse(Appointment a, Doctor doctor, Hospital hospital) {
         AppointmentResponse r = new AppointmentResponse();
         r.setId(a.getId());
         r.setPatientId(a.getPatientId());
@@ -279,17 +272,13 @@ public class AppointmentService {
         r.setCreatedAt(a.getCreatedAt());
         r.setUpdatedAt(a.getUpdatedAt());
 
-        if (a.getDoctorId() != null) {
-            doctorRepository.findById(a.getDoctorId()).ifPresent(d -> {
-                r.setDoctorName(d.getName());
-                r.setDoctorSpecialization(d.getSpecialization());
-            });
+        if (doctor != null) {
+            r.setDoctorName(doctor.getName());
+            r.setDoctorSpecialization(doctor.getSpecialization());
         }
-        if (a.getHospitalId() != null) {
-            hospitalRepository.findById(a.getHospitalId()).ifPresent(h -> {
-                r.setHospitalName(h.getName());
-                r.setHospitalCity(h.getCity());
-            });
+        if (hospital != null) {
+            r.setHospitalName(hospital.getName());
+            r.setHospitalCity(hospital.getCity());
         }
         return r;
     }

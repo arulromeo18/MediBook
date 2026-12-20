@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -28,26 +29,20 @@ public class DoctorService {
     }
 
     public List<DoctorResponse> getAllDoctors() {
-        return doctorRepository.findAll().stream()
-                .map(this::toResponse)
-                .collect(Collectors.toList());
+        return toResponses(doctorRepository.findAll());
     }
 
     public List<DoctorResponse> getDoctorsBySpecialization(String specialization) {
-        return doctorRepository.findBySpecialization(specialization).stream()
-                .map(this::toResponse)
-                .collect(Collectors.toList());
+        return toResponses(doctorRepository.findBySpecialization(specialization));
     }
 
     public List<DoctorResponse> search(String keyword) {
-        return doctorRepository.searchByNameOrSpecialization(keyword).stream()
-                .map(this::toResponse)
-                .collect(Collectors.toList());
+        return toResponses(doctorRepository.searchByNameOrSpecialization(keyword));
     }
 
     public DoctorResponse getDoctorById(String id) {
         return doctorRepository.findById(id)
-                .map(this::toResponse)
+                .map(doctor -> toResponses(List.of(doctor)).getFirst())
                 .orElseThrow(() -> new RuntimeException("Doctor not found"));
     }
 
@@ -72,7 +67,14 @@ public class DoctorService {
                 .collect(Collectors.toList());
     }
 
-    private DoctorResponse toResponse(Doctor doctor) {
+    private List<DoctorResponse> toResponses(List<Doctor> doctors) {
+        var ids = doctors.stream().map(Doctor::getHospitalId).filter(Objects::nonNull).collect(Collectors.toSet());
+        var hospitals = hospitalRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(Hospital::getId, h -> h));
+        return doctors.stream().map(d -> toResponse(d, hospitals.get(d.getHospitalId()))).toList();
+    }
+
+    private DoctorResponse toResponse(Doctor doctor, Hospital hospital) {
         DoctorResponse r = new DoctorResponse();
         r.setId(doctor.getId());
         r.setName(doctor.getName());
@@ -83,11 +85,9 @@ public class DoctorService {
         r.setWorkingHours(doctor.getWorkingHours());
         r.setHospitalId(doctor.getHospitalId());
 
-        if (doctor.getHospitalId() != null) {
-            hospitalRepository.findById(doctor.getHospitalId()).ifPresent(h -> {
-                r.setHospitalName(h.getName());
-                r.setHospitalCity(h.getCity());
-            });
+        if (hospital != null) {
+            r.setHospitalName(hospital.getName());
+            r.setHospitalCity(hospital.getCity());
         }
         return r;
     }

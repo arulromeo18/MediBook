@@ -2,20 +2,13 @@ package com.hospital.hospitalsystem.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
-
-import jakarta.mail.internet.MimeMessage;
 
 @Service
 @RequiredArgsConstructor
 public class EmailService {
 
-    private final JavaMailSender mailSender;
-
-    @Value("${spring.mail.username}")
-    private String fromEmail;
+    private final GmailDelivery gmail;
 
     @Value("${app.frontend.url}")
     private String frontendUrl;
@@ -24,8 +17,8 @@ public class EmailService {
     private void send(String to, String subject, String htmlBody) {
         try {
             sendRequired(to, subject, htmlBody);
-        } catch (Exception e) {
-            System.err.println("Notification email delivery failed.");
+        } catch (IllegalStateException e) {
+            // GmailDelivery already logged a sanitized failure. Appointment changes remain valid.
         }
     }
 
@@ -111,18 +104,7 @@ public class EmailService {
     }
 
     private void sendRequired(String to, String subject, String body) {
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom("MediBook <" + fromEmail + ">");
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(body, true);
-            mailSender.send(message);
-        } catch (Exception e) {
-            throw new RuntimeException(
-                    "Email could not be sent. Check the address or try again later.");
-        }
+        gmail.send(to, subject, body);
     }
 
     // ─── 2. Password Reset OTP ──────────────────────────────────────

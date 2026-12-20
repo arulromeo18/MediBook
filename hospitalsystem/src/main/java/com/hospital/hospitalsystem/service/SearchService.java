@@ -1,9 +1,8 @@
 package com.hospital.hospitalsystem.service;
 
 import com.hospital.hospitalsystem.dto.SearchSuggestion;
-import com.hospital.hospitalsystem.model.Doctor;
+import com.hospital.hospitalsystem.dto.DoctorResponse;
 import com.hospital.hospitalsystem.model.Hospital;
-import com.hospital.hospitalsystem.repository.DoctorRepository;
 import com.hospital.hospitalsystem.repository.HospitalRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -16,7 +15,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SearchService {
 
-    private final DoctorRepository doctorRepository;
+    private final DoctorService directory;
     private final HospitalRepository hospitalRepository;
 
     public List<SearchSuggestion> getSuggestions(String keyword) {
@@ -51,13 +50,9 @@ public class SearchService {
                 )));
 
         // Doctors
-        List<Doctor> doctors = doctorRepository.searchByNameOrSpecialization(kw);
-        for (Doctor d : doctors) {
-            String hospitalName = "";
-            if (d.getHospitalId() != null) {
-                hospitalName = hospitalRepository.findById(d.getHospitalId())
-                        .map(Hospital::getName).orElse("");
-            }
+        List<DoctorResponse> doctors = directory.search(kw);
+        for (DoctorResponse d : doctors) {
+            String hospitalName = d.getHospitalName() == null ? "" : d.getHospitalName();
             results.add(new SearchSuggestion(
                     d.getId(),
                     "Dr. " + d.getName(),
@@ -69,7 +64,7 @@ public class SearchService {
 
         // Specializations (unique from doctors)
         doctors.stream()
-                .map(Doctor::getSpecialization)
+                .map(DoctorResponse::getSpecialization)
                 .distinct()
                 .filter(spec -> spec.toLowerCase().contains(kw.toLowerCase()))
                 .forEach(spec -> results.add(new SearchSuggestion(
@@ -86,7 +81,7 @@ public class SearchService {
     public List<Object> globalSearch(String keyword) {
         List<Object> results = new ArrayList<>();
         results.addAll(hospitalRepository.searchByNameOrCity(keyword));
-        results.addAll(doctorRepository.searchByNameOrSpecialization(keyword));
+        results.addAll(directory.search(keyword));
         return results;
     }
 }
