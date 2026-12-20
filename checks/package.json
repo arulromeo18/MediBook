@@ -1,0 +1,12 @@
+{
+  "name": "medibook-workflows",
+  "private": true,
+  "scripts": { "test": "node workflows.mjs" },
+  "dependencies": {
+    "playwright-core": "^1.56.0",
+    "mongodb-memory-server-core": "^10.3.0",
+    "mongodb": "^6.20.0",
+    "smtp-server": "^3.16.1",
+    "mailparser": "^3.9.0"
+  }
+}

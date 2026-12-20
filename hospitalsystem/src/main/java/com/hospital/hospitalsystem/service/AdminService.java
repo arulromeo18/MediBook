@@ -48,6 +48,28 @@ public class AdminService {
     }
 
     // ─── Create Doctor With Credentials ──────────────────────────────
+    public List<Doctor> listDoctors() {
+        return doctorRepository.findAll();
+    }
+
+    private void validateDoctor(Doctor doctor) {
+        if (doctor.getName() == null || doctor.getName().isBlank() || doctor.getSpecialization() == null
+                || doctor.getSpecialization().isBlank() || doctor.getExperience() < 0)
+            throw new IllegalArgumentException("Check the doctor's name, specialization and experience.");
+        if (doctor.getEmail() != null && (doctor.getPassword() == null || doctor.getPassword().isBlank()))
+            throw new IllegalArgumentException("Set a password to activate doctor login.");
+        if (doctor.getAvailableDays() != null && doctor.getAvailableDays().stream().anyMatch(d ->
+                d == null || !d.matches("(?i)Mon(day)?|Tue(sday)?|Wed(nesday)?|Thu(rsday)?|Fri(day)?|Sat(urday)?|Sun(day)?")))
+            throw new IllegalArgumentException("Use day names such as Mon or Monday.");
+        if (doctor.getEmail() != null && patientRepository.existsByEmail(doctor.getEmail()))
+            throw new IllegalArgumentException("Email already used by a patient.");
+        if (doctor.getAvailableTimeSlots() == null || doctor.getAvailableTimeSlots().isEmpty()
+                || doctor.getAvailableTimeSlots().stream().anyMatch(t -> t == null || !t.matches("([01][0-9]|2[0-3]):[0-5][0-9]")))
+            throw new IllegalArgumentException("Enter time slots in HH:mm format.");
+        if (doctor.getHospitalId() != null && !hospitalRepository.existsById(doctor.getHospitalId()))
+            throw new IllegalArgumentException("Choose an existing hospital.");
+    }
+
     public Doctor createDoctorWithCredentials(Doctor doctor) {
         if (doctor.getEmail() != null &&
                 doctorRepository.existsByEmail(doctor.getEmail())) {
@@ -55,9 +77,12 @@ public class AdminService {
         }
 
         if (doctor.getPassword() != null && !doctor.getPassword().isEmpty()) {
+            if (doctor.getPassword().length() < 6) throw new IllegalArgumentException("Use at least 6 characters.");
             doctor.setPassword(passwordEncoder.encode(doctor.getPassword()));
         }
 
+        validateDoctor(doctor);
+        doctor.setId(null);
         doctor.setRole("ROLE_DOCTOR");
         Doctor saved = doctorRepository.save(doctor);
 
@@ -133,10 +158,12 @@ public class AdminService {
         if (updates.containsKey("password")) {
             String newPassword = (String) updates.get("password");
             if (newPassword != null && !newPassword.trim().isEmpty()) {
+                if (newPassword.length() < 6) throw new IllegalArgumentException("Use at least 6 characters.");
                 doctor.setPassword(passwordEncoder.encode(newPassword));
             }
         }
 
+        validateDoctor(doctor);
         return doctorRepository.save(doctor);
     }
 }

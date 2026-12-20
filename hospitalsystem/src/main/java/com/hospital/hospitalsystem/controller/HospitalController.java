@@ -16,6 +16,11 @@ public class HospitalController {
 
     private final HospitalService hospitalService;
 
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    ResponseEntity<?> invalidChange(RuntimeException error) {
+        return ResponseEntity.badRequest().body(Map.of("error", error.getMessage()));
+    }
+
     @GetMapping
     public ResponseEntity<List<Hospital>> getAll() {
         return ResponseEntity.ok(hospitalService.getAll());
@@ -33,6 +38,7 @@ public class HospitalController {
 
     @PostMapping
     public ResponseEntity<Hospital> create(@RequestBody Hospital hospital) {
+        hospital.setId(null);
         return ResponseEntity.ok(hospitalService.save(hospital));
     }
 

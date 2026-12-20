@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { searchAPI } from '../services/api';
@@ -32,7 +32,7 @@ export default function Navbar() {
   // Close mobile menu on route change
   useEffect(() => { setMenuOpen(false); }, [location]);
 
-  const fetchSuggestions = useCallback(
+  const fetchSuggestions = useMemo(() =>
     debounce(async (q) => {
       if (!q || q.length < 1) { setSuggestions([]); setShowDrop(false); return; }
       setSearching(true);

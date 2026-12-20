@@ -1,0 +1,4 @@
+{
+  "git": {"deploymentEnabled": {"codex/medibook-fixes": false}},
+  "rewrites": [{"source": "/(.*)", "destination": "/index.html"}]
+}

@@ -1,6 +1,7 @@
+import HospitalManager, { ScheduleFields } from '../components/HospitalManager';
 import React, { useState, useEffect } from 'react';
 import {
-  getDashboard, getAllPatients, getAllAppointments,
+  hospitalAPI, getDashboard, getAllPatients, getAllAppointments,
   adminGetAllDoctors, adminCreateDoctor,
   adminUpdateDoctor, adminDeleteDoctor,
   updateAppointmentStatus, deleteAppointment
@@ -15,12 +16,17 @@ function AdminDashboard() {
   const [stats, setStats] = useState({});
   const [patients, setPatients] = useState([]);
   const [appointments, setAppointments] = useState([]);
+  const [hospitals, setHospitals] = useState([]);
+  const fetchHospitals = async () => {
+    try { setHospitals((await hospitalAPI.getAll()).data); }
+    catch { console.error('Hospitals unavailable'); }
+  };
   const [doctors, setDoctors] = useState([]);
 
   // ─── Add Doctor form ──────────────────────────────────────────
   const [newDoctor, setNewDoctor] = useState({
     name: '', specialization: '', experience: '',
-    availableDays: '', workingHours: '',
+    availableDays: '', workingHours: '', availableTimeSlots: '09:00, 09:30, 10:00',
     email: '', password: '', hospitalId: ''
   });
 
@@ -41,6 +47,7 @@ function AdminDashboard() {
 
   useEffect(() => {
     fetchDashboard();
+    fetchHospitals();
   }, []);
 
   // ─── Fetch functions ──────────────────────────────────────────
@@ -83,6 +90,7 @@ function AdminDashboard() {
   // ─── Tab change ───────────────────────────────────────────────
   const handleTabChange = (tab) => {
     setActiveTab(tab);
+    if (tab === 'dashboard') fetchDashboard();
     if (tab === 'patients') fetchPatients();
     if (tab === 'appointments') fetchAppointments();
     if (tab === 'doctors') fetchDoctors();
@@ -99,6 +107,7 @@ function AdminDashboard() {
         experience: parseInt(newDoctor.experience),
         availableDays: newDoctor.availableDays
             .split(',').map(d => d.trim()).filter(d => d),
+        availableTimeSlots: newDoctor.availableTimeSlots.split(',').map(t=>t.trim()).filter(Boolean),
         workingHours: newDoctor.workingHours,
         email: newDoctor.email || null,
         password: newDoctor.password || null,
@@ -107,7 +116,7 @@ function AdminDashboard() {
       showMessage('✅ Doctor added successfully!');
       setNewDoctor({
         name: '', specialization: '', experience: '',
-        availableDays: '', workingHours: '',
+        availableDays: '', workingHours: '', availableTimeSlots: '09:00, 09:30, 10:00',
         email: '', password: '', hospitalId: ''
       });
       fetchDoctors();
@@ -130,6 +139,7 @@ function AdminDashboard() {
       specialization: doctor.specialization || '',
       experience: doctor.experience || '',
       availableDays: doctor.availableDays?.join(', ') || '',
+      availableTimeSlots: doctor.availableTimeSlots?.join(', ') || '',
       workingHours: doctor.workingHours || '',
       email: doctor.email || '',
       password: '', // blank — only fill to reset
@@ -148,6 +158,7 @@ function AdminDashboard() {
         experience: parseInt(editForm.experience),
         availableDays: editForm.availableDays
             .split(',').map(d => d.trim()).filter(d => d),
+        availableTimeSlots: editForm.availableTimeSlots.split(',').map(t=>t.trim()).filter(Boolean),
         workingHours: editForm.workingHours,
         email: editForm.email || null,
         hospitalId: editForm.hospitalId || null,
@@ -181,7 +192,7 @@ function AdminDashboard() {
       fetchDoctors();
       fetchDashboard();
     } catch (err) {
-      showMessage('❌ Delete failed.', 'error');
+      showMessage(err.response?.data?.error || '❌ Delete failed.', 'error');
     }
   };
 
@@ -223,7 +234,7 @@ function AdminDashboard() {
 
         {/* ── Tabs ── */}
         <div className="admin-tabs">
-          {['dashboard', 'doctors', 'patients', 'appointments'].map(tab => (
+          {['dashboard', 'hospitals', 'doctors', 'patients', 'appointments'].map(tab => (
               <button
                   key={tab}
                   className={activeTab === tab
@@ -238,6 +249,8 @@ function AdminDashboard() {
           ))}
         </div>
 
+        {activeTab === 'hospitals' && <HospitalManager styles={styles} hospitals={hospitals}
+             refresh={fetchHospitals} notify={showMessage} />}
         {/* ── Message ── */}
         {message.text && (
             <div style={{
@@ -328,6 +341,7 @@ function AdminDashboard() {
                              required />
                     </div>
 
+                    <ScheduleFields styles={styles} hospitals={hospitals} form={newDoctor} update={setNewDoctor} />
                     <div style={styles.formGroup}>
                       <label style={styles.label}>Working Hours</label>
                       <input style={styles.input}
@@ -552,7 +566,8 @@ function AdminDashboard() {
                                             </span>
                         </td>
                         <td style={styles.td}>
-                          {a.status !== 'COMPLETED' &&
+                          {a.status === 'PENDING' && <button style={styles.completeBtn} onClick={()=>handleStatusUpdate(a.id,'CONFIRMED')}>Confirm</button>}
+                        {a.status !== 'COMPLETED' &&
                               a.status !== 'CANCELLED' && (
                                   <button
                                       style={styles.completeBtn}
@@ -562,7 +577,7 @@ function AdminDashboard() {
                                     ✅
                                   </button>
                               )}
-                          {a.status !== 'CANCELLED' && (
+                          {a.status !== 'COMPLETED' && a.status !== 'CANCELLED' && (
                               <button
                                   style={styles.cancelBtn}
                                   onClick={() =>
@@ -638,7 +653,8 @@ function AdminDashboard() {
                            })} />
                   </div>
 
-                  <div style={styles.formGroup}>
+                  <ScheduleFields styles={styles} hospitals={hospitals} form={editForm} update={setEditForm} />
+                    <div style={styles.formGroup}>
                     <label style={styles.label}>Working Hours</label>
                     <input style={styles.input}
                            type="text"
@@ -687,7 +703,7 @@ function AdminDashboard() {
                       style={styles.cancelModalBtn}
                       onClick={() => {
                         setShowEditModal(false);
-                        setError('');
+                        setEditForm({});
                       }}>
                     Cancel
                   </button>

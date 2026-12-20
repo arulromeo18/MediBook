@@ -4,8 +4,6 @@ import lombok.Data;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.mongodb.core.index.CompoundIndex;
-import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -13,13 +11,6 @@ import java.time.LocalDateTime;
 
 @Data
 @Document(collection = "appointments")
-@CompoundIndexes({
-    @CompoundIndex(name = "doctor_date_time_unique",
-                   def = "{'doctorId': 1, 'appointmentDate': 1, 'appointmentTime': 1}",
-                   unique = true),
-    @CompoundIndex(name = "date_token",
-                   def = "{'appointmentDate': 1, 'tokenNumber': 1}")
-})
 public class Appointment {
 
     @Id

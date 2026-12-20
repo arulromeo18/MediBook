@@ -3,6 +3,7 @@ package com.hospital.hospitalsystem.controller;
 import com.hospital.hospitalsystem.dto.DoctorResponse;
 import com.hospital.hospitalsystem.model.Doctor;
 import com.hospital.hospitalsystem.service.DoctorService;
+import com.hospital.hospitalsystem.service.AdminService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +17,7 @@ import java.util.Map;
 public class DoctorController {
 
     private final DoctorService doctorService;
+    private final AdminService adminService;
 
     @GetMapping
     public ResponseEntity<List<DoctorResponse>> getAll() {
@@ -46,12 +48,12 @@ public class DoctorController {
 
     @PostMapping
     public ResponseEntity<Doctor> addDoctor(@RequestBody Doctor doctor) {
-        return ResponseEntity.ok(doctorService.addDoctor(doctor));
+        return ResponseEntity.ok(adminService.createDoctorWithCredentials(doctor));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Doctor> updateDoctor(@PathVariable String id, @RequestBody Doctor doctor) {
-        return ResponseEntity.ok(doctorService.updateDoctor(id, doctor));
+    public ResponseEntity<Doctor> updateDoctor(@PathVariable String id, @RequestBody Map<String, Object> doctor) {
+        return ResponseEntity.ok(adminService.updateDoctorByAdmin(id, doctor));
     }
 
     @DeleteMapping("/{id}")

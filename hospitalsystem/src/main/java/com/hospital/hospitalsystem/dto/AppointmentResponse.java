@@ -24,6 +24,7 @@ public class AppointmentResponse {
     private int tokenNumber;
     private String status;
     // NEW: Doctor portal notification flag
+    @com.fasterxml.jackson.annotation.JsonProperty("isNewForDoctor")
     private boolean isNewForDoctor;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

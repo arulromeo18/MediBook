@@ -9,20 +9,21 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const token = localStorage.getItem('token');
     const stored = localStorage.getItem('user');
-    if (token && stored) {
-      try { setUser(JSON.parse(stored)); } catch { localStorage.clear(); }
+    if (token && token !== "undefined" && stored) {
+      try { setUser(JSON.parse(stored)); } catch { localStorage.removeItem('user'); localStorage.removeItem('token'); }
     }
     setLoading(false);
   }, []);
 
   const login = (userData, token) => {
+    if (!token || !userData?.role) throw new Error('Invalid login response');
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(userData));
     setUser(userData);
   };
 
   const logout = () => {
-    localStorage.clear();
+    localStorage.removeItem('user'); localStorage.removeItem('token');
     setUser(null);
   };
 

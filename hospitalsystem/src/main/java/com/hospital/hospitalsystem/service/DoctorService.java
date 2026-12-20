@@ -16,28 +16,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class DoctorService {
 
+    private final ClinicSchedule schedule;
     private final DoctorRepository doctorRepository;
     private final HospitalRepository hospitalRepository;
     private final AppointmentRepository appointmentRepository;
 
-    public Doctor addDoctor(Doctor doctor) {
-        return doctorRepository.save(doctor);
-    }
-
-    public Doctor updateDoctor(String id, Doctor updated) {
-        Doctor doctor = doctorRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Doctor not found"));
-        doctor.setName(updated.getName());
-        doctor.setSpecialization(updated.getSpecialization());
-        doctor.setExperience(updated.getExperience());
-        doctor.setAvailableDays(updated.getAvailableDays());
-        doctor.setAvailableTimeSlots(updated.getAvailableTimeSlots());
-        doctor.setWorkingHours(updated.getWorkingHours());
-        doctor.setHospitalId(updated.getHospitalId());
-        return doctorRepository.save(doctor);
-    }
-
     public void deleteDoctor(String id) {
+        if (appointmentRepository.existsByDoctorId(id))
+            throw new IllegalStateException("This doctor has appointment records and cannot be deleted.");
         doctorRepository.deleteById(id);
     }
 
@@ -82,7 +68,7 @@ public class DoctorService {
         if (doctor.getAvailableTimeSlots() == null) return List.of();
 
         return doctor.getAvailableTimeSlots().stream()
-                .filter(slot -> !bookedTimes.contains(slot))
+                .filter(slot -> schedule.isOpen(doctor, date, slot) && !bookedTimes.contains(slot))
                 .collect(Collectors.toList());
     }
 

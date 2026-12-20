@@ -117,6 +117,7 @@ function DoctorDashboard() {
                     </p>
                 </div>
                 <div style={styles.headerRight}>
+                    <button type="button" className="btn" onClick={() => { logout(); navigate('/login'); }}>Log out</button>
                     {newCount > 0 && (
                         <div style={styles.newBadgeHeader}>
                             🔔 {newCount} new appointment{newCount > 1 ? 's' : ''}

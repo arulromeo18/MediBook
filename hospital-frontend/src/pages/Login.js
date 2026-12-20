@@ -37,6 +37,7 @@ function Login() {
     setSuccess('');
     setEmail('');
     setPassword('');
+    setUnverifiedEmail('');
     setForgotEmail('');
     setResetOtp('');
     setNewPassword('');
@@ -66,7 +67,7 @@ function Login() {
         return;
       }
 
-      login({ id, token, role, name, email: userEmail });
+      login({ id, role, name, email: userEmail }, token);
 
       // Redirect based on role
       if (role === 'ROLE_ADMIN') navigate('/admin');
@@ -137,9 +138,9 @@ function Login() {
     setLoading(true);
     try {
       await resetPassword(forgotEmail, resetOtp, newPassword);
-      setSuccess('Password reset successful! Please login.');
       setView('login');
       resetState();
+      setSuccess('Password reset successful! Please login.');
     } catch (err) {
       setError(err.response?.data?.error || 'Reset failed. Please try again.');
     } finally {
@@ -168,7 +169,7 @@ function Login() {
                 {unverifiedEmail && (
                     <span>
                                 {' '}<Link
-                        to="/register"
+                        to="/register" state={{ verifyEmail: unverifiedEmail }}
                         style={{ color: '#1a73e8' }}>
                                     Verify now
                                 </Link>
@@ -355,7 +356,7 @@ function Login() {
                     type="submit"
                     className="auth-button"
                     disabled={loading}>
-                  Verify OTP
+                  Continue to reset
                 </button>
 
                 <button

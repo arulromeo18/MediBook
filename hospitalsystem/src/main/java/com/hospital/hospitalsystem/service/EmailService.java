@@ -23,16 +23,9 @@ public class EmailService {
     // ─── Generic Send ────────────────────────────────────────────────
     private void send(String to, String subject, String htmlBody) {
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom("MediBook <" + fromEmail + ">");
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(htmlBody, true);
-            mailSender.send(message);
-            System.out.println("✅ Email sent to: " + to);
+            sendRequired(to, subject, htmlBody);
         } catch (Exception e) {
-            System.err.println("❌ Email failed to " + to + ": " + e.getMessage());
+            System.err.println("Notification email delivery failed.");
         }
     }
 
@@ -90,7 +83,7 @@ public class EmailService {
                 <td style="padding:15px;font-size:24px;font-weight:700;color:#2e7d32;">#%d</td>
               </tr>
             </table>
-            """.formatted(doctorName, specialization, hospitalName, date, time, token);
+            """.formatted(escape(doctorName), escape(specialization), escape(hospitalName), date, time, token);
     }
 
     // ─── 1. Email Verification OTP ──────────────────────────────────
@@ -111,9 +104,13 @@ public class EmailService {
           <p style="margin:0;color:#e65100;font-size:13px;">⏱️ This OTP expires in <strong>10 minutes</strong>. Do not share it with anyone.</p>
         </div>
         <p style="color:#757575;font-size:13px;">If you did not create a MediBook account, please ignore this email.</p>
-        """.formatted(name, otp) + footer();
+        """.formatted(escape(name), otp) + footer();
 
         // ── Throws exception if email is undeliverable ────────────────
+        sendRequired(to, subject, body);
+    }
+
+    private void sendRequired(String to, String subject, String body) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -122,11 +119,9 @@ public class EmailService {
             helper.setSubject(subject);
             helper.setText(body, true);
             mailSender.send(message);
-            System.out.println("✅ Verification OTP sent to: " + to);
         } catch (Exception e) {
-            System.err.println("❌ Email delivery failed to: " + to + " → " + e.getMessage());
             throw new RuntimeException(
-                    "Invalid or undeliverable email address. Please use a real email.");
+                    "Email could not be sent. Check the address or try again later.");
         }
     }
 
@@ -147,8 +142,24 @@ public class EmailService {
               <p style="margin:0;color:#e65100;font-size:13px;">⏱️ This OTP expires in <strong>10 minutes</strong>. Do not share it with anyone.</p>
             </div>
             <p style="color:#757575;font-size:13px;">If you did not request a password reset, please ignore this email and your password will remain unchanged.</p>
-            """.formatted(name, otp) + footer();
-        send(to, subject, body);
+            """.formatted(escape(name), otp) + footer();
+        sendRequired(to, subject, body);
+    }
+
+    public void sendBookingRequest(String to, String patientName, String doctorName,
+                                   String specialization, String hospitalName, String date,
+                                   String time, int token) {
+        String body = header() + """
+            <h2>Appointment requested</h2>
+            <p>Hi %s, your request is pending. Wait for the clinic to confirm before travelling.</p>
+            """.formatted(escape(patientName))
+                + appointmentTable(doctorName, specialization, hospitalName, date, time, token)
+                + footer();
+        send(to, "Appointment Pending – MediBook", body);
+    }
+
+    private String escape(String text) {
+        return org.springframework.web.util.HtmlUtils.htmlEscape(text == null ? "" : text);
     }
 
     // ─── 3. Booking Confirmation ─────────────────────────────────────
@@ -166,7 +177,7 @@ public class EmailService {
             </div>
             <p style="color:#424242;">Hi <strong>%s</strong>,</p>
             <p style="color:#424242;">Your appointment has been successfully booked. Here are your appointment details:</p>
-            """.formatted(patientName)
+            """.formatted(escape(patientName))
                 + appointmentTable(doctorName, specialization, hospitalName, date, time, token)
                 + """
             <div style="background:#e8f5e9;border-left:4px solid #4caf50;padding:12px 15px;border-radius:4px;margin:20px 0;">
@@ -192,7 +203,7 @@ public class EmailService {
             </div>
             <p style="color:#424242;">Hi <strong>%s</strong>,</p>
             <p style="color:#424242;">Your appointment has been cancelled. Here were your appointment details:</p>
-            """.formatted(patientName)
+            """.formatted(escape(patientName))
                 + appointmentTable(doctorName, specialization, hospitalName, date, time, token)
                 + """
             <div style="background:#ffebee;border-left:4px solid #f44336;padding:12px 15px;border-radius:4px;margin:20px 0;">
@@ -218,7 +229,7 @@ public class EmailService {
             </div>
             <p style="color:#424242;">Hi <strong>%s</strong>,</p>
             <p style="color:#424242;">Your appointment has been successfully completed. We hope you had a great experience!</p>
-            """.formatted(patientName)
+            """.formatted(escape(patientName))
                 + appointmentTable(doctorName, specialization, hospitalName, date, time, token)
                 + """
             <div style="background:#e3f2fd;border-left:4px solid #1a73e8;padding:12px 15px;border-radius:4px;margin:20px 0;">
@@ -243,7 +254,7 @@ public class EmailService {
               <a href="%s" style="background:#1a73e8;color:#ffffff;padding:12px 30px;border-radius:6px;text-decoration:none;font-weight:600;">Login to MediBook</a>
             </div>
             <p style="color:#757575;font-size:13px;">If you have any issues, please contact your hospital administrator.</p>
-            """.formatted(doctorName, frontendUrl) + footer();
+            """.formatted(escape(doctorName), frontendUrl) + footer();
         send(to, subject, body);
     }
 }

@@ -18,7 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.Random;
+import java.security.SecureRandom;
 
 @Service
 @RequiredArgsConstructor
@@ -37,12 +37,12 @@ public class AuthService {
 
     // ─── Generate 6-digit OTP ────────────────────────────────────────
     private String generateOtp() {
-        return String.format("%06d", new Random().nextInt(999999));
+        return String.format("%06d", new SecureRandom().nextInt(1_000_000));
     }
 
     // ─── 1. Register Patient ─────────────────────────────────────────
     public String register(RegisterRequest request) {
-        if (patientRepository.existsByEmail(request.getEmail())) {
+        if (patientRepository.existsByEmail(request.getEmail()) || doctorRepository.existsByEmail(request.getEmail())) {
             throw new RuntimeException("Email already registered");
         }
 
@@ -67,8 +67,7 @@ public class AuthService {
         } catch (RuntimeException e) {
             patientRepository.delete(patient);
             throw new RuntimeException(
-                    "Invalid or undeliverable email address. " +
-                            "Please use a real email.");
+                    "Verification email could not be sent. Check the address or try again later.");
         }
 
         return "Registration successful. " +
@@ -141,12 +140,7 @@ public class AuthService {
                 .findByEmail(request.getEmail()).orElse(null);
 
         if (patient != null) {
-            boolean isOldAccount =
-                    patient.getVerificationOtp() == null
-                            && !patient.isEmailVerified();
-            boolean isVerified = patient.isEmailVerified();
-
-            if (!isVerified && !isOldAccount) {
+            if (!patient.isEmailVerified()) {
                 throw new RuntimeException("EMAIL_NOT_VERIFIED");
             }
 

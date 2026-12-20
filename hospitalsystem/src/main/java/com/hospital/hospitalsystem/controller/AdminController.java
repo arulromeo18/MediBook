@@ -77,7 +77,7 @@ public class AdminController {
     @GetMapping("/doctors")
     public ResponseEntity<?> getAllDoctors() {
         try {
-            return ResponseEntity.ok(doctorService.getAllDoctors());
+            return ResponseEntity.ok(adminService.listDoctors());
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

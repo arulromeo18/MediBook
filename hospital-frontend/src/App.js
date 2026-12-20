@@ -36,7 +36,8 @@ function DoctorRoute({ children }) {
 
 // ─── App Routes ───────────────────────────────────────────────────
 function AppRoutes() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return <div role="status">Restoring your session…</div>;
 
   return (
       <>

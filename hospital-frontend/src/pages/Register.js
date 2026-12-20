@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { authAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import './AuthPages.css';
 
 export default function Register() {
+  const location = useLocation();
+  const [verify, setVerify] = useState(location.state?.verifyEmail || '');
+  const [code, setCode] = useState('');
+  const [notice, setNotice] = useState('');
   const [form, setForm] = useState({ name:'', email:'', password:'', phone:'', age:'' });
   const [error, setError]     = useState('');
   const [loading, setLoading] = useState(false);
@@ -19,16 +23,52 @@ export default function Register() {
     if (form.password.length < 6) { setError('Password must be at least 6 characters'); return; }
     setLoading(true);
     try {
-      const res = await authAPI.register({ ...form, age: Number(form.age) || undefined });
-      const { token, ...user } = res.data;
-      login(user, token);
-      navigate('/doctors');
+      await authAPI.register({ ...form, age: Number(form.age) || undefined });
+      setVerify(form.email);
+      setForm(f => ({...f, password: ''}));
     } catch (err) {
       setError(err.response?.data?.error || 'Registration failed. Please try again.');
     } finally {
       setLoading(false);
     }
   };
+
+  async function confirm(resend) {
+    setLoading(true);
+    setError('');
+    setNotice('');
+    try {
+      if (resend) {
+        await authAPI.resendOtp(verify);
+        setCode('');
+        setNotice('A new verification code has been sent.');
+      } else {
+        const { data: { token, ...user } } = await authAPI.verifyEmail(verify, code);
+        login(user, token);
+        navigate('/doctors', { replace: true });
+      }
+    } catch (e) {
+      setError(e.response?.data?.error || 'Could not verify your account. Try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (verify) return (
+    <div className="auth-page"><div className="auth-card card">
+      <div className="auth-header"><h2>Verify your email</h2><p>Enter the six-digit code sent to {verify}.</p></div>
+      {error && <p role="alert" className="alert alert-error">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      <form onSubmit={e => { e.preventDefault(); confirm(false); }}>
+        <label htmlFor="code">Verification code</label>
+        <input id="code" className="form-control" inputMode="numeric" autoComplete="one-time-code"
+          value={code} onChange={e => setCode(e.target.value)} pattern="[0-9]{6}" required />
+        <button className="btn btn-primary auth-submit" disabled={loading}>Verify email</button>
+      </form>
+      <button className="btn" disabled={loading} onClick={() => confirm(true)}>Resend code</button>
+      <Link to="/login">Back to login</Link>
+    </div></div>
+  );
 
   return (
     <div className="auth-page">

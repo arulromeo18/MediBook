@@ -1,7 +1,8 @@
 import axios from 'axios';
 
 const API = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:8080',
+  baseURL: (process.env.REACT_APP_API_URL || (process.env.NODE_ENV === 'development'
+    ? 'http://localhost:8080' : '')).replace(/\/+$/, ''),
 });
 
 // ─── Attach JWT token to every request ───────────────────────────────
@@ -17,8 +18,9 @@ API.interceptors.request.use((config) => {
 API.interceptors.response.use(
     (response) => response,
     (error) => {
-      if (error.response?.status === 401) {
-        localStorage.clear();
+      if (error.response?.status === 401 && !error.config?.url?.startsWith('/api/auth/')) {
+        localStorage.removeItem('user');
+        localStorage.removeItem('token');
         window.location.href = '/login';
       }
       return Promise.reject(error);
@@ -176,6 +178,9 @@ export const doctorAPI = {
 
 export const hospitalAPI = {
     getAll: getHospitals,
+    create: data => API.post('/api/hospitals', data),
+    update: (id, data) => API.put('/api/hospitals/' + id, data),
+    remove: id => API.delete('/api/hospitals/' + id),
     getById: getHospitalById,
     search: searchHospitals,
 };

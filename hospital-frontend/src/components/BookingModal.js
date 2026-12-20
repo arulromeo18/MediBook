@@ -11,7 +11,8 @@ function formatTime(t) {
 
 // Minimum date = today
 function todayStr() {
-  return new Date().toISOString().split('T')[0];
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
 export default function BookingModal({ doctor, user, onClose, onSuccess }) {
@@ -33,13 +34,16 @@ export default function BookingModal({ doctor, user, onClose, onSuccess }) {
 
   // Fetch available slots when date changes
   useEffect(() => {
-    if (!form.appointmentDate) { setAvailableSlots([]); return; }
-    setLoadingSlots(true);
+    let current = true;
+    setAvailableSlots([]);
     setForm(f => ({ ...f, appointmentTime: '' }));
+    setLoadingSlots(Boolean(form.appointmentDate));
+    if (!form.appointmentDate) return;
     doctorAPI.getAvailableSlots(doctor.id, form.appointmentDate)
-      .then(r => setAvailableSlots(r.data || []))
-      .catch(() => setAvailableSlots([]))
-      .finally(() => setLoadingSlots(false));
+      .then(r => { if (current) setAvailableSlots(r.data || []); })
+      .catch(() => { if (current) setError('Could not load appointment times.'); })
+      .finally(() => { if (current) setLoadingSlots(false); });
+    return () => { current = false; };
   }, [form.appointmentDate, doctor.id]);
 
   const handle = e => {
@@ -125,7 +129,7 @@ export default function BookingModal({ doctor, user, onClose, onSuccess }) {
               <div className="form-group">
                 <label>Email Address *</label>
                 <input className={`form-control ${errors.patientEmail ? 'input-error' : ''}`}
-                  name="patientEmail" type="email" value={form.patientEmail} onChange={handle}
+                  name="patientEmail" type="email" value={form.patientEmail} readOnly
                   placeholder="email@example.com" />
                 {errors.patientEmail && <span className="field-error">{errors.patientEmail}</span>}
               </div>

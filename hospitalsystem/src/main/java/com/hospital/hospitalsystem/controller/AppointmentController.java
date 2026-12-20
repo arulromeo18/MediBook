@@ -31,7 +31,8 @@ public class AppointmentController {
 
     // ─── Mark Appointment Seen By Doctor (NEW) ───────────────────────
     @PutMapping("/{id}/seen")
-    public ResponseEntity<?> markSeen(@PathVariable String id) {
+    public ResponseEntity<?> markSeen(@PathVariable String id, @AuthenticationPrincipal UserDetails user) {
+        if (!appointmentService.belongsTo(id, user.getUsername(), true)) return ResponseEntity.status(403).build();
         appointmentService.markSeenByDoctor(id);
         return ResponseEntity.ok(Map.of("message", "Marked as seen"));
     }
@@ -66,13 +67,25 @@ public class AppointmentController {
     }
 
     @PutMapping("/{id}/cancel")
-    public ResponseEntity<AppointmentResponse> cancel(@PathVariable String id) {
-        return ResponseEntity.ok(appointmentService.cancelAppointment(id));
+    public ResponseEntity<?> cancel(@PathVariable String id, @AuthenticationPrincipal UserDetails user) {
+        if (!isAdmin(user) && !appointmentService.belongsTo(id, user.getUsername(), false))
+            return ResponseEntity.status(403).build();
+        try {
+            return ResponseEntity.ok(appointmentService.cancelAppointment(id));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(409).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    private boolean isAdmin(UserDetails user) {
+        return user.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
     @PutMapping("/{id}/status")
     public ResponseEntity<?> updateStatus(@PathVariable String id,
-                                          @RequestBody Map<String, String> body) {
+                                          @RequestBody Map<String, String> body, @AuthenticationPrincipal UserDetails user) {
+        if (!isAdmin(user) && (!appointmentService.belongsTo(id, user.getUsername(), true)
+                || !"COMPLETED".equals(body.get("status")))) return ResponseEntity.status(403).build();
         try {
             return ResponseEntity.ok(appointmentService.updateStatus(id, body.get("status")));
         } catch (RuntimeException e) {

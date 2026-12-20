@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { doctorAPI, appointmentAPI } from '../services/api';
+import { doctorAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import BookingModal from '../components/BookingModal';
 import './DoctorDetail.css';
@@ -126,10 +126,11 @@ export default function DoctorDetail() {
         <div className="modal-overlay" onClick={() => setBooked(null)}>
           <div className="modal" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Appointment Confirmed! 🎉</h2>
+              <h2>Appointment requested</h2>
               <button className="modal-close" onClick={() => setBooked(null)}>✕</button>
             </div>
             <div className="modal-body" style={{textAlign:'center'}}>
+              <p>Waiting for the clinic to confirm your appointment.</p>
               <div className="token-badge">
                 <span className="token-label">Your Token Number</span>
                 <span className="token-number">{booked.tokenNumber}</span>
@@ -143,7 +144,7 @@ export default function DoctorDetail() {
                 <p><strong>Status:</strong> <span className="badge badge-pending">PENDING</span></p>
               </div>
               <div style={{display:'flex', gap:12, justifyContent:'center', marginTop:20}}>
-                <button className="btn btn-outline" onClick={() => { setBooked(null); navigate('/appointments'); }}>
+                <button className="btn btn-outline" onClick={() => { setBooked(null); navigate('/my-appointments'); }}>
                   View My Appointments
                 </button>
                 <button className="btn btn-primary" onClick={() => setBooked(null)}>

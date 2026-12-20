@@ -18,6 +18,12 @@ public class JwtUtil {
     @Value("${jwt.expiration}")
     private long expiration;
 
+    @jakarta.annotation.PostConstruct
+    void validateSecret() {
+        if (secret == null || secret.isBlank() || secret.getBytes(StandardCharsets.UTF_8).length < 32)
+            throw new IllegalStateException("Set JWT_SECRET to a random value of at least 32 bytes");
+    }
+
     private SecretKey getKey() {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }

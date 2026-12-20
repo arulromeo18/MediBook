@@ -14,19 +14,24 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
-import java.time.DayOfWeek;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.TextStyle;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
+import org.bson.Document;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
+import com.mongodb.client.model.ReturnDocument;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.data.mongodb.core.query.Query;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class AppointmentService {
 
+    private final ClinicSchedule schedule;
+    private final MongoTemplate mongo;
     private final AppointmentRepository appointmentRepository;
     private final DoctorRepository doctorRepository;
     private final HospitalRepository hospitalRepository;
@@ -40,50 +45,13 @@ public class AppointmentService {
         Doctor doctor = doctorRepository.findById(req.getDoctorId())
                 .orElseThrow(() -> new RuntimeException("Doctor not found"));
 
-        // ── Day of week validation (backend) ──────────────────────────
-        if (doctor.getAvailableDays() != null && !doctor.getAvailableDays().isEmpty()) {
-            LocalDate date = LocalDate.parse(req.getAppointmentDate(),
-                    DateTimeFormatter.ISO_LOCAL_DATE);
-            DayOfWeek dayOfWeek = date.getDayOfWeek();
-
-            // Get short day name e.g. "Mon", "Tue"
-            String dayShort = dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
-
-            // Get full day name e.g. "Monday", "Tuesday"
-            String dayFull = dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH);
-
-            boolean isAvailable = doctor.getAvailableDays().stream()
-                    .anyMatch(d -> d.equalsIgnoreCase(dayShort)
-                            || d.equalsIgnoreCase(dayFull));
-
-            if (!isAvailable) {
-                throw new RuntimeException(
-                        "Doctor is not available on " + dayFull +
-                                ". Available days: " +
-                                String.join(", ", doctor.getAvailableDays()));
-            }
-        }
-
-        // ── Time slot validation ──────────────────────────────────────
-        if (doctor.getAvailableTimeSlots() != null
-                && !doctor.getAvailableTimeSlots().contains(req.getAppointmentTime())) {
-            throw new RuntimeException(
-                    "Selected time slot is not available for this doctor");
-        }
-
-        // ── Double booking check ──────────────────────────────────────
-        boolean slotTaken = appointmentRepository
-                .findByDoctorIdAndAppointmentDateAndAppointmentTime(
-                        req.getDoctorId(),
-                        req.getAppointmentDate(),
-                        req.getAppointmentTime())
-                .filter(a -> !a.getStatus().equals("CANCELLED"))
-                .isPresent();
-
-        if (slotTaken) {
-            throw new RuntimeException(
-                    "This slot is already booked. Please choose another time.");
-        }
+        if (!schedule.isOpen(doctor, req.getAppointmentDate(), req.getAppointmentTime()))
+            throw new IllegalArgumentException("Choose a future time on one of the doctor's working days.");
+        if (doctor.getAvailableTimeSlots() == null
+                || !doctor.getAvailableTimeSlots().contains(req.getAppointmentTime()))
+            throw new IllegalArgumentException("Select an available time slot.");
+        if (!patientEmail.equalsIgnoreCase(req.getPatientEmail()))
+            throw new IllegalArgumentException("Use your signed-in email address.");
 
         // ── Generate daily token ──────────────────────────────────────
         int tokenNumber = generateDailyToken(req.getAppointmentDate());
@@ -98,12 +66,11 @@ public class AppointmentService {
         appointment.setPatientId(patientId);
         appointment.setPatientName(req.getPatientName());
         appointment.setPatientAge(req.getPatientAge());
-        appointment.setPatientEmail(req.getPatientEmail());
+        appointment.setPatientEmail(patientEmail);
         appointment.setPatientPhone(req.getPatientPhone());
         appointment.setHealthIssue(req.getHealthIssue());
         appointment.setDoctorId(req.getDoctorId());
-        appointment.setHospitalId(req.getHospitalId() != null
-                ? req.getHospitalId() : doctor.getHospitalId());
+        appointment.setHospitalId(doctor.getHospitalId());
         appointment.setAppointmentDate(req.getAppointmentDate());
         appointment.setAppointmentTime(req.getAppointmentTime());
         appointment.setTokenNumber(tokenNumber);
@@ -114,15 +81,15 @@ public class AppointmentService {
             Appointment saved = appointmentRepository.save(appointment);
             AppointmentResponse response = toResponse(saved);
 
-            // ── Send booking confirmation email to patient ────────────
+            // ── Send pending status to patient ────────────
             try {
                 String hospitalName = doctor.getHospitalId() != null
                         ? hospitalRepository.findById(doctor.getHospitalId())
                         .map(h -> h.getName()).orElse("Hospital")
                         : "Hospital";
 
-                emailService.sendBookingConfirmation(
-                        req.getPatientEmail(),
+                emailService.sendBookingRequest(
+                        patientEmail,
                         req.getPatientName(),
                         doctor.getName(),
                         doctor.getSpecialization(),
@@ -144,9 +111,17 @@ public class AppointmentService {
     }
 
     // ─── Generate Daily Token ────────────────────────────────────────
-    private synchronized int generateDailyToken(String date) {
-        long count = appointmentRepository.countByAppointmentDate(date);
-        return (int) (count + 1);
+    private int generateDailyToken(String date) {
+        // Start above imported tokens. MongoDB serializes increments across JVMs, even on standalone servers.
+        var latest = mongo.getCollection("appointments").find(new Document("appointmentDate", date))
+                .sort(new Document("tokenNumber", -1)).first();
+        int floor = latest == null ? 0 : latest.getInteger("tokenNumber", 0);
+        var counter = mongo.getCollection("daily_tokens");
+        var key = new Document("_id", date);
+        var bump = List.of(new Document("$set", new Document("value",
+                new Document("$add", List.of(new Document("$max", List.of("$value",floor)), 1)))));
+        var options = new FindOneAndUpdateOptions().upsert(true).returnDocument(ReturnDocument.AFTER);
+        return counter.findOneAndUpdate(key, bump, options).getInteger("value");
     }
 
     // ─── Get Appointments By Patient ─────────────────────────────────
@@ -184,21 +159,33 @@ public class AppointmentService {
     }
     // ─── Mark Appointment Seen By Doctor (clears NEW badge) ──────────
     public void markSeenByDoctor(String appointmentId) {
-        appointmentRepository.findById(appointmentId).ifPresent(a -> {
-            a.setNewForDoctor(false);
-            appointmentRepository.save(a);
-        });
+        mongo.updateFirst(Query.query(Criteria.where("id").is(appointmentId)),
+                Update.update("isNewForDoctor", false), Appointment.class);
+    }
+
+    public boolean belongsTo(String id, String email, boolean doctor) {
+        return appointmentRepository.findById(id).map(a -> doctor
+                ? doctorRepository.findByEmail(email).map(d -> d.getId().equals(a.getDoctorId())).orElse(false)
+                : email.equals(a.getPatientEmail())).orElse(false);
+    }
+
+    private Appointment transition(String id, String next) {
+        var allowed = "CONFIRMED".equals(next) ? List.of("PENDING") : List.of("PENDING", "CONFIRMED");
+        var query = Query.query(Criteria.where("id").is(id).and("status").in(allowed));
+        var change = Update.update("status", next).currentDate("updatedAt");
+        Appointment result = mongo.findAndModify(query, change, FindAndModifyOptions.options().returnNew(true),
+                Appointment.class);
+        if (result == null) throw new IllegalStateException("This appointment cannot be updated. Refresh to check its status.");
+        return result;
     }
 
     // ─── Update Status ───────────────────────────────────────────────
     public AppointmentResponse updateStatus(String id, String status) {
-        Appointment appointment = appointmentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Appointment not found"));
-
-        String oldStatus = appointment.getStatus();
-        appointment.setStatus(status.toUpperCase());
-        Appointment saved = appointmentRepository.save(appointment);
-        AppointmentResponse response = toResponse(saved);
+        if ("CANCELLED".equals(status)) return cancelAppointment(id);
+        if (status == null || !Set.of("CONFIRMED","COMPLETED").contains(status))
+            throw new IllegalArgumentException("Invalid appointment status.");
+        Appointment appointment = transition(id, status);
+        AppointmentResponse response = toResponse(appointment);
 
         // ── Send email based on new status ────────────────────────────
         try {
@@ -211,7 +198,11 @@ public class AppointmentService {
                     .map(h -> h.getName()).orElse("Hospital")
                     : "Hospital";
 
-            if (status.equalsIgnoreCase("COMPLETED")) {
+            if ("CONFIRMED".equals(status)) {
+                emailService.sendBookingConfirmation(appointment.getPatientEmail(), appointment.getPatientName(),
+                        doctorName, specialization, hospitalName, appointment.getAppointmentDate(),
+                        appointment.getAppointmentTime(), appointment.getTokenNumber());
+            } else if ("COMPLETED".equals(status)) {
                 emailService.sendCompletionNotice(
                         appointment.getPatientEmail(),
                         appointment.getPatientName(),
@@ -232,12 +223,8 @@ public class AppointmentService {
 
     // ─── Cancel Appointment ──────────────────────────────────────────
     public AppointmentResponse cancelAppointment(String id) {
-        Appointment appointment = appointmentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Appointment not found"));
-
-        appointment.setStatus("CANCELLED");
-        Appointment saved = appointmentRepository.save(appointment);
-        AppointmentResponse response = toResponse(saved);
+        Appointment appointment = transition(id, "CANCELLED");
+        AppointmentResponse response = toResponse(appointment);
 
         // ── Send cancellation email to patient ────────────────────────
         try {

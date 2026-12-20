@@ -39,7 +39,7 @@ export default function Home() {
         <div className="hero-content">
           <p className="hero-tagline">Trusted Healthcare at Your Fingertips</p>
           <h1 className="hero-title">Book Your Doctor<br />Appointment Online</h1>
-          <p className="hero-sub">Find the right specialist, choose your time, and get a confirmed token — instantly.</p>
+          <p className="hero-sub">Find the right specialist, choose your time, and request an appointment.</p>
 
           <form className="hero-search" onSubmit={handleSearch}>
             <span className="hero-search-icon">🔍</span>
@@ -66,7 +66,7 @@ export default function Home() {
           </div>
           <div className="hero-blob" />
           <div className="hero-card-float card-2">
-            <span>✅</span><span>Slot Confirmed</span>
+            <span>✅</span><span>Time selected</span>
           </div>
           <div className="hero-card-float card-3">
             <span>🎟️</span><span>Token #7</span>
@@ -107,7 +107,7 @@ export default function Home() {
             {[
               { n:'1', icon:'🔍', title:'Search Doctor', desc:'Find a doctor by name, hospital, city, or specialization.' },
               { n:'2', icon:'📅', title:'Choose Slot',   desc:'Pick an available date and time from the doctor\'s schedule.' },
-              { n:'3', icon:'🎟️', title:'Get Token',    desc:'Receive your daily token number and appointment confirmation.' },
+              { n:'3', icon:'🎟️', title:'Get Token',    desc:'Get a queue number and track your request while the clinic confirms it.' },
             ].map(s => (
               <div key={s.n} className="step-card card">
                 <div className="step-number">{s.n}</div>

@@ -28,6 +28,9 @@ public class SecurityConfig {
     private final JwtAuthFilter jwtAuthFilter;
     private final CustomUserDetailsService userDetailsService;
 
+    @org.springframework.beans.factory.annotation.Value("${app.frontend.url}")
+    private String frontend;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -38,21 +41,13 @@ public class SecurityConfig {
 
                         // ── Public endpoints ──────────────────────────────────
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/api/doctors/**").permitAll()
-                        .requestMatchers("/api/hospitals/**").permitAll()
-                        .requestMatchers("/api/search/**").permitAll()
-
-                        // ── Admin only endpoints ──────────────────────────────
-                        .requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
-                        .requestMatchers("/api/appointments/doctor/**").hasAuthority("ROLE_DOCTOR")
-
-                        // ── Patient endpoints ─────────────────────────────────
-                        .requestMatchers(HttpMethod.POST, "/api/appointments")
-                        .hasAnyAuthority("ROLE_PATIENT", "ROLE_ADMIN")
-                        .requestMatchers("/api/appointments/my")
-                        .hasAnyAuthority("ROLE_PATIENT", "ROLE_ADMIN")
-
-                        // ── All other requests need authentication ────────────
+                        .requestMatchers(HttpMethod.GET, "/api/doctors/**", "/api/hospitals/**", "/api/search/**").permitAll()
+                        .requestMatchers("/api/admin/**", "/api/doctors/**", "/api/hospitals/**").hasRole("ADMIN")
+                        .requestMatchers("/api/appointments/doctor/**", "/api/appointments/*/seen").hasRole("DOCTOR")
+                        .requestMatchers("/api/appointments/*/status").hasAnyRole("ADMIN", "DOCTOR")
+                        .requestMatchers(HttpMethod.POST, "/api/appointments").hasAnyRole("PATIENT", "ADMIN")
+                        .requestMatchers("/api/appointments/my", "/api/appointments/*/cancel").hasAnyRole("PATIENT", "ADMIN")
+                        .requestMatchers("/api/appointments/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session
@@ -85,10 +80,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of(
-                "http://localhost:3000",
-                "https://medi-book-weld.vercel.app"
-        ));
+        config.setAllowedOrigins(List.of(frontend));
         config.setAllowedMethods(List.of(
                 "GET", "POST", "PUT", "DELETE", "OPTIONS"
         ));

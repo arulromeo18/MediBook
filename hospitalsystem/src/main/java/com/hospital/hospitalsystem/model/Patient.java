@@ -23,6 +23,7 @@ public class Patient {
     @Indexed(unique = true)
     private String email;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String password;
 
     private String phone;
@@ -34,7 +35,9 @@ public class Patient {
     // --- NEW: Email verification fields ---
     private boolean emailVerified = false;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String verificationOtp;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private LocalDateTime otpExpiry;
 }
